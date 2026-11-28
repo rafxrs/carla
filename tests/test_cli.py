@@ -360,3 +360,22 @@ def test_train_init_from_starts_a_new_run_from_checkpoint_weights(tmp_path):
                 str(checkpoint),
             ]
         )
+
+
+def test_commands_seating_original_catanatron_bots_need_a_fixed_hash_seed(tmp_path):
+    from argparse import Namespace
+
+    from carla.cli import _uses_catanatron
+
+    assert _uses_catanatron(Namespace(command="evaluate", opponent="catanatron-ab2", config=None))
+    assert not _uses_catanatron(Namespace(command="evaluate", opponent="native-ab2", config=None))
+    config = tmp_path / "cfg.yaml"
+    config.write_text(
+        f"extends: {Path('configs/teacher_league_smoke.yaml').resolve()}\n"
+        "opponents:\n  pool:\n    - {kind: agent, name: catanatron-f}\n"
+    )
+    assert _uses_catanatron(Namespace(command="train", config=config, overrides=[]))
+    smoke = Namespace(command="train", config=Path("configs/teacher_league_smoke.yaml"))
+    assert not _uses_catanatron(smoke)
+    smoke.overrides = ["eval.opponents=[catanatron-f]"]
+    assert _uses_catanatron(smoke)

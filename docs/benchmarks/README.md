@@ -13,7 +13,7 @@ ports were built: [archive/](archive/).
 python scripts/setup_benchmarks.py          # pinned Catanatron + JSettlers JAR (SHA-checked) + Java adapter
 $env:JSETTLERS_JAR = (Resolve-Path outputs/benchmark-deps/jsettlers-2.6.10-full.jar).Path
 $env:CARLA_JSETTLERS_CLASSES = (Resolve-Path outputs/benchmark-deps/jsettlers-classes).Path
-$env:PYTHONHASHSEED = "0"                   # Catanatron is only reproducible with fixed string hashing
+$env:PYTHONHASHSEED = "0"                   # Catanatron needs fixed string hashing (carla commands set it themselves)
 ```
 
 Ports need neither Java nor Catanatron. Wrappers need Git, uv and a JDK. Rebuild the adapter

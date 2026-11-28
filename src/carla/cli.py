@@ -195,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             parser.error(f"unrecognized arguments: {' '.join(extra)}")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if argv is None and _uses_catanatron(args):
+        from carla.utils.seeding import rerun_with_fixed_hash_seed
+
+        rerun_with_fixed_hash_seed()  # Catanatron decisions depend on string hashing.
     return {
         "simulate": _simulate,
         "replay": _replay,
@@ -453,6 +457,28 @@ def _config(args) -> int:
         yaml.safe_dump(to_dict(load_config(args.config, args.overrides)), sort_keys=False), end=""
     )
     return 0
+
+
+CATANATRON_PREFIX = "catanatron-"
+"""Registry names of the original Catanatron bots (the native ports are hash-independent)."""
+
+
+def _uses_catanatron(args) -> bool:
+    """Whether the command seats an original Catanatron bot, in its arguments or its config."""
+    values = [v for v in vars(args).values() if isinstance(v, str | list | tuple)]
+    flat = [str(x) for v in values for x in (v if isinstance(v, list | tuple) else [v])]
+    if any(CATANATRON_PREFIX in x for x in flat):
+        return True
+    config = getattr(args, "config", None)
+    if config is None or not Path(config).is_file():
+        return False
+    try:
+        loaded = load_config(config, getattr(args, "overrides", None) or [])
+    except (ValueError, OSError):
+        return False  # The command itself reports a bad config.
+    import yaml
+
+    return CATANATRON_PREFIX in yaml.safe_dump(to_dict(loaded))
 
 
 def _agent_names(text: str) -> tuple[str, ...]:

@@ -73,6 +73,18 @@ Any registry name works in all of these, including perturbed bots, benchmark por
 `ppo:<checkpoint>`. Agents that run in another process (`jsettlers-*-adapted`, `external`) are
 refused as teachers and training opponents.
 
+### Benchmark bots
+
+| Bots | Needs | Teacher / training opponent | Validation and `carla evaluate` |
+| --- | --- | --- | --- |
+| `jsettlers-fast-native`, `jsettlers-smart-native`, `native-f`, `native-ab2`, `native-*-upstream` (ports) | nothing | yes | yes |
+| `catanatron-f`, `catanatron-ab2` (original Catanatron code) | `uv sync ... --extra benchmarks` | yes | yes |
+| `jsettlers-fast-adapted`, `jsettlers-smart-adapted` (original Java robot) | a JDK and `python scripts/setup_benchmarks.py` ([benchmarks](benchmarks/README.md)) | no: they run in another process | yes |
+
+Original Catanatron decisions depend on Python's string hashing. Any `carla` command whose
+arguments or config name a `catanatron-*` bot re-runs itself with `PYTHONHASHSEED=0` when no
+fixed seed is set, so cloning, training and evaluation with them stay reproducible.
+
 ## Running it
 
 ```bash
