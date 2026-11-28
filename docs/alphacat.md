@@ -83,6 +83,37 @@ They share one planner:
 - **Style-specific card play.** Monopoly uses a public estimate of the opponents' holdings;
   knights are played when the robber blocks the bot, and eagerly by the development-card style.
 - Placement, ports and knight eagerness also follow the style. All decisions are deterministic.
+- **Planned roads and contested sites.** The bot picks a target site (corner value over
+  `1 + roads needed`) and builds the first road of a shortest free path to it, so roads form
+  trails rather than branches. `Style.contest` weighs the race: a site a rival can reach about
+  as fast, but not faster, is worth `1 + contest` times more (taking it also denies it); one a
+  rival is clearly closer to is worth `LOST_RACE` (0.4) as much, for every style. The bot keeps
+  its road target unless another site scores 1.5 times higher. Each road is worth the site it
+  heads for plus, only while racing for longest road, 0.6 times the best site score per trail
+  length it adds: so branching off the trail needs a clearly better site, and is free when
+  longest road is not in play.
+- **Site values from Catan strategy guides** (`docs/dev_materials`, not tracked). Resources
+  scarce on the board count more (square root of average over board pips, 0.8 to 1.25); a hex
+  on a number the bot already collects counts 0.8 unless the resources pair up (lumber-brick,
+  grain-ore); balanced lumber:brick 1:1 and ore:grain 3:2 production earns a bonus; lacking
+  grain weighs most; a 2:1 port is worth more the more of its resource the bot produces. The
+  setup placement adds 0.6 times the best site it can expand to (two or more roads away).
+  Rivals are judged by points plus production, for trade caution and the robber; Year of Plenty
+  takes the resources the bot produces least.
+- **Valued trades.** A hand is worth its best goal score over all goals (future goals count),
+  plus a premium for resources the bot barely produces, minus the expected loss to a 7 before
+  its next turn when it holds more than the discard limit. A trade must raise that value, cost
+  fewer cards than the bank or a port, and outweigh `Style.caution` times the partner's gain.
+  The partner's gain is scored as if the bot sat in the partner's seat, with a hand estimated
+  from public information only (hand size split by production, at least what it offered); a
+  test checks that shuffling opponents' hidden cards never changes a decision. Counteroffers
+  and second offers give a card the partner asked for (see `docs/domestic_trading.md`).
+
+`heuristic_contest` is a fourth style built for the race: expansion-like resources and goals,
+`contest` 1.0 and `caution` 1.0 (the teachers use contest 0.2 for city, 0.5 for expansion and 0
+for devcard, and caution 0.5). It is
+a league opponent and evaluation table (`league.teachers`, `opponents.pool`, the robustness
+tables), not a behaviour-cloning teacher: `TEACHERS` and the strategy archetypes are unchanged.
 
 Measured with `carla profile heuristic_city heuristic_expansion heuristic_devcard heuristic
 --games 50` (200 games each, seats rotated, no domestic trade):
@@ -145,6 +176,24 @@ Every part is public, so the same statistics can be computed for any seat.
 | entropy | heads and offer tokens; selector entropy on selection decisions only | `ppo.entropy_coef`, `ppo.trade_entropy_coef`, `strategy.selector_entropy_coef` |
 | belief auxiliary | Poisson NLL of the opponents' hidden cards (training only) | `model.belief_loss_coef` |
 | matchmaking objective | PFSP weights f(P[learner beats opponent]): **not a loss**, only which games are played | `league.pfsp_*` |
+
+### Keeping z meaningful through RL
+
+The first full run lost its conditioning: after league training the main agent played
+development-card heavy under every z, and its selector became uniform. Its strategy advantage
+had about a tenth of the outcome advantage's spread, the count reward faded after 30 own turns,
+and the KL to the clone grew from 0.07 to 0.15. Options that address this (all default off):
+
+- `strategy.advantage_share`: rescale the strategy advantage every update so its spread is
+  this fraction of the outcome advantage's (`strategy_scale` in `updates.csv`), instead of the
+  fixed `pseudo_reward_coef`.
+- `strategy.decay_counts: false`: reward the build counts all game; only the opening order
+  fades with `decay_turns`.
+- `ppo.reference_kl_final` and `ppo.reference_kl_anneal_steps`: anneal the KL weight
+  linearly over the learner's decisions (`reference_kl_weight` in `updates.csv`).
+- `eval.conditioning_games`: teacher games whose decisions probe conditioning at every
+  league validation: purchase probabilities under each archetype's prototype z and the mean
+  pairwise KL (`league conditioning ...` in the log, `conditioning.jsonl` in the run).
 
 ## 4. Strategy selection
 
@@ -285,6 +334,7 @@ but 6/12 greedy, so the AlphaCat configs validate with `eval.deterministic: fals
 | `alphacat_no_upgo.yaml` | no UPGO |
 | `alphacat_league_no_exploiters.yaml` | the league without exploiters |
 | `alphacat_league_rank_exploiters.yaml` | exploiters also rewarded for finishing ahead of the main agent |
+| `alphacat_zfix.yaml` | main agent only, 2M decisions: strategy advantage at half the outcome's spread, all-game count reward, KL to the clone annealed 0.2 → 0.05, conditioning probe every 250k |
 | `configs/alphacat_smoke.yaml` | a tiny end-to-end check of BC, training and league |
 
 The engine rules match the full-model runs (domestic trade with limits 3/3/4, 500 turns), so

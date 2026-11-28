@@ -35,6 +35,7 @@ perspective.
 | `max_trade_proposals_per_turn` | 3 | Negotiation rounds started by the active player, including invitations and cancelled rounds. `None` removes the cap; `0` disables rounds. |
 | `max_domestic_trades_per_turn` | 3 | Completed exchanges on the active player's turn. `None` removes the cap; `0` prevents new rounds. |
 | `max_trade_cards_per_side` | 4 | Cards given or requested in one proposal or counteroffer, at least 1. `None` removes the cap. |
+| `forbid_repeat_offers` | `False` | A seat may not propose the same terms twice in one turn, as an offer or a counteroffer (`GameState.offers_made`, reset at the end of the turn). Needs `max_trade_proposals_per_turn`. Policies see their offers this turn as `trade_offers_made`, and the trade decoder masks them exactly. Bank and port trades are never capped by any of these limits. Off serializes and hashes as before, so old records and checkpoints are unaffected. |
 
 These are configurable experiment controls. The [CATAN rulebook](https://www.catan.com/sites/default/files/2025-03/CN3081%20CATAN%E2%80%93The%20Game%20Rulebook%20secure%20%281%29.pdf)
 does not impose these numerical limits. Counters do not consume another round slot; all three other players get one response
@@ -42,6 +43,13 @@ per round, so an invitation cannot produce an unbounded response loop. The two
 per-turn counters reset when the active player ends their turn. A round also requires
 the `MAIN` phase, the active player as decision maker, and at least one card in their
 hand.
+
+Strategic heuristics (`heuristic_city|expansion|devcard|contest`) trade on public demand: they
+remember what each seat asked for and offered since their own previous turn. A counteroffer, or
+a second offer after a failed round (at most two a turn), gives a card the other side wants and
+asks two goal cards for it, falling back to one and then to unrelated terms. Every trade they
+make, accept or confirm must pass their trade valuation (`StrategicHeuristic.trade_value`, see
+`docs/alphacat.md`), and they never trade with a seat within two points of winning.
 
 ## Negotiation protocol
 

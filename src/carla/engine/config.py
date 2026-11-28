@@ -22,6 +22,9 @@ class EngineConfig:
     """Domestic trades the current player may complete per turn (None: no limit)."""
     max_trade_cards_per_side: int | None = 4
     """Cards an offer or counteroffer may give, and may ask for (None: no limit; at least 1)."""
+    forbid_repeat_offers: bool = False
+    """A seat may not propose the same terms twice in a turn (as an offer or a counteroffer);
+    needs `max_trade_proposals_per_turn`, which then also bounds the offers a seat can repeat."""
     board_seed: int | None = None
     """Use the same board in every game (generated from this seed) instead of one per game seed."""
     forbid_adjacent_red_numbers: bool = True
@@ -34,11 +37,15 @@ class EngineConfig:
             low = 1 if name == "max_trade_cards_per_side" else 0  # an offer has a card a side
             if value is not None and (type(value) is not int or value < low):
                 raise ValueError(f"{name} must be None or an integer >= {low}, not {value!r}")
+        if self.forbid_repeat_offers and self.max_trade_proposals_per_turn is None:
+            raise ValueError("forbid_repeat_offers needs max_trade_proposals_per_turn")
 
     def to_dict(self) -> dict[str, Any]:
         """All fields, except the limits added with domestic trade while it is off: a game
         without it serializes (and hashes) exactly as before, so older records still replay."""
         out = asdict(self)
+        if not self.forbid_repeat_offers:  # added later: off serializes (and hashes) as before
+            del out["forbid_repeat_offers"]
         if not self.allow_domestic_trade:
             for name in _TRADE_LIMITS[1:]:
                 del out[name]

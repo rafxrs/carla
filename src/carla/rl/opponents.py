@@ -22,7 +22,17 @@ from carla.envs.catan_env import ExternalAgent
 from carla.models.base import PolicyNetwork
 from carla.models.factory import build_policy
 
-BOT_KINDS = ("random", "heuristic", "heuristic_city", "heuristic_expansion", "heuristic_devcard")
+BOT_KINDS = (
+    "random",
+    "heuristic",
+    "heuristic_city",
+    "heuristic_expansion",
+    "heuristic_devcard",
+    "heuristic_contest",
+    "heuristic_city_v1",
+    "heuristic_expansion_v1",
+    "heuristic_devcard_v1",
+)
 POLICY_KINDS = ("self", "snapshot", "checkpoint")
 
 

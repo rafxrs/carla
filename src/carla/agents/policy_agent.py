@@ -21,7 +21,7 @@ from carla.engine.actions import Action
 from carla.engine.events import Event
 from carla.engine.game import Game
 from carla.envs.action_space import decode_action
-from carla.envs.observation import ObservationEncoder
+from carla.envs.observation import ObservationEncoder, offer_memory
 from carla.envs.strategy import (
     NONE,
     SELECT,
@@ -82,7 +82,9 @@ class PolicyAgent(Agent):
         self.checkpoint = path
         self.config, self.policy, self.library = load_checkpoint_with_library(self.checkpoint)
         self.encoder = ObservationEncoder(
-            self.config.env.max_events, self.config.env.strategic_features
+            self.config.env.max_events,
+            self.config.env.strategic_features,
+            offer_memory(self.config.engine),
         )
         self.deterministic = deterministic
         self.variant = variant or suffix or (SELECT if self.policy.num_strategies else NONE)

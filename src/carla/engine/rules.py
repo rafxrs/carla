@@ -132,7 +132,17 @@ def legal_trade_offer(s: GameState, action: Action) -> bool:
         ActionType.PROPOSE_TRADE, trade=action.trade
     )
     may_offer = can_propose_trade(s) or s.phase == Phase.TRADE_RESPONSE  # or a counteroffer
-    return canonical and may_offer and valid_trade_offer(s, action.trade)
+    return (
+        canonical
+        and may_offer
+        and valid_trade_offer(s, action.trade)
+        and not repeated_offer(s, action.trade)
+    )
+
+
+def repeated_offer(s: GameState, offer: A.TradeOffer) -> bool:
+    """Under `forbid_repeat_offers`: the deciding seat already proposed these terms this turn."""
+    return s.config.forbid_repeat_offers and offer in s.offers_made[s.decision_player]
 
 
 def trade_ratios(s: GameState, player: int) -> list[int]:
@@ -279,19 +289,25 @@ def _main_actions(s: GameState, p: int) -> list[Action]:
             out.extend(a for r in _RESOURCES if bank[r] and (a := row[r]) is not None)
     if can_propose_trade(s):
         out.append(A.INVITE_TRADE)
-        out.extend(_one_for_one_offers(hand))
+        out.extend(_one_for_one_offers(s, p))
     return out
 
 
-def _one_for_one_offers(hand: list[int]) -> list[Action]:
-    """The enumerated offers of a seat: one card it holds for one card of another resource."""
-    return [a for give in _RESOURCES if hand[give] for a in A.ONE_FOR_ONE[give] if a is not None]
+def _one_for_one_offers(s: GameState, p: int) -> list[Action]:
+    """The enumerated offers of a seat: one card it holds for one card of another resource
+    (less the terms it already proposed this turn, under `forbid_repeat_offers`)."""
+    hand = s.hands[p]
+    out = [a for give in _RESOURCES if hand[give] for a in A.ONE_FOR_ONE[give] if a is not None]
+    if s.config.forbid_repeat_offers and s.offers_made[p]:
+        made = s.offers_made[p]
+        out = [a for a in out if a.trade not in made]
+    return out
 
 
 def _answer_actions(s: GameState, p: int) -> list[Action]:
     hand, offer = s.hands[p], s.pending_trade
     accept = [A.ACCEPT_TRADE] if offer is not None and can_afford(hand, offer.receive) else []
-    return [*accept, A.REJECT_TRADE, *_one_for_one_offers(hand)]
+    return [*accept, A.REJECT_TRADE, *_one_for_one_offers(s, p)]
 
 
 def _conclude_actions(s: GameState, p: int) -> list[Action]:
@@ -627,10 +643,14 @@ def _end_turn(s, action, p, rng, outcome, events):
     s.dev_bought_this_turn = [0] * len(DevCard)
     s.trade_proposals_this_turn = 0
     s.domestic_trades_this_turn = 0
+    if s.config.forbid_repeat_offers:
+        s.offers_made = [[] for _ in _SEATS]
 
 
 def _propose_trade(s, action, p, rng, outcome, events):
     offer = action.trade
+    if s.config.forbid_repeat_offers:
+        s.offers_made[p].append(offer)
     if s.phase == Phase.TRADE_RESPONSE:  # a counteroffer
         s.trade_counteroffers[p] = offer
         events.append(_terms_event(EventKind.TRADE_COUNTERED, p, offer, s.current_player))

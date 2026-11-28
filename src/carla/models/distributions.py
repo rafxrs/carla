@@ -115,12 +115,14 @@ class TradeDistribution(FactoredDistribution):
         context: Tensor,
         hand: Tensor,
         limit: Tensor,
+        forbidden: Tensor | None = None,
     ) -> None:
         super().__init__(logits, masks)
         self.decoder = decoder
         self.context = context
         self.hand = hand.long()
         self.limit = limit.long().reshape(-1)
+        self.forbidden = None if forbidden is None else forbidden.long()
         self._conditional_entropy = context.new_zeros(self.batch)
         self._entropy_ready = False
 
@@ -136,7 +138,11 @@ class TradeDistribution(FactoredDistribution):
             heads[selected, HEAD_INDEX["resource"]] = PAD
             heads[selected, HEAD_INDEX["resource2"]] = PAD
             sampled, token_entropy = self.decoder.sample(
-                self.context[selected], self.hand[selected], self.limit[selected], deterministic
+                self.context[selected],
+                self.hand[selected],
+                self.limit[selected],
+                deterministic,
+                forbidden=None if self.forbidden is None else self.forbidden[selected],
             )
             tokens[selected] = sampled
             conditional = conditional.index_copy(
@@ -170,6 +176,7 @@ class TradeDistribution(FactoredDistribution):
                 self.hand[selected],
                 self.limit[selected],
                 actions[selected, len(HEAD_NAMES) :],
+                forbidden=None if self.forbidden is None else self.forbidden[selected],
             )
             replacement = total.new_zeros(self.batch).index_copy(
                 0, selected.nonzero(as_tuple=True)[0], token_logp

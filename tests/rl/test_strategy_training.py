@@ -65,7 +65,7 @@ def test_sequence_ppo_recomputes_the_rollout_log_probabilities_exactly(tmp_path)
     ]
     strategies = StrategyAssigner(cfg.strategy, _library(cfg), 0)
     reset_envs(envs, policy, None, [1, 2, 3], strategies)
-    batches, _ = collect_rollouts(envs, policy, 40, strategies=strategies)
+    batches, _ = collect_rollouts(envs, policy, 64, strategies=strategies)
     assert any(b.dones.any() for b in batches), "episodes must end inside the rollout"
     learner = PPOLearner(policy, cfg.ppo, strategy_coef=0.5)
     assert learner.sequence_mode

@@ -124,7 +124,9 @@ class HeuristicAgent(Agent):
             return None
         give, receive = [0] * NUM_RESOURCES, [0] * NUM_RESOURCES
         give[spare[0]] = receive[needs[0]] = 1
-        return Action(_T.PROPOSE_TRADE, trade=TradeOffer(tuple(give), tuple(receive)))
+        offer = Action(_T.PROPOSE_TRADE, trade=TradeOffer(tuple(give), tuple(receive)))
+        # one-for-one offers are enumerated; absent only when repeating terms is forbidden
+        return offer if offer in by_type[_T.PROPOSE_TRADE] else None
 
     def _trade_response(self, s: GameState, seat: int, by_type) -> Action:
         target = self._target_cost(s, seat)

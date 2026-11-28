@@ -104,6 +104,10 @@ class PPOConfig:
     """Weight of KL(reference || policy) over the action type. The forward direction keeps
     probability on every type the reference plays (such as ending the turn to save up), which
     an entropy bonus cannot do for types the policy has driven to near-zero probability."""
+    reference_kl_final: float | None = None
+    """Anneal the KL weight linearly from `reference_kl_coef` to this value over
+    `reference_kl_anneal_steps` of the learner's decisions (None: constant)."""
+    reference_kl_anneal_steps: int = 0
     max_grad_norm: float = 0.5
     target_kl: float | None = None
     max_policy_lag: int = 1
@@ -133,6 +137,10 @@ class OpponentSpec:
         "heuristic_city",
         "heuristic_expansion",
         "heuristic_devcard",
+        "heuristic_contest",
+        "heuristic_city_v1",
+        "heuristic_expansion_v1",
+        "heuristic_devcard_v1",
         "checkpoint",
     ]
     weight: float = 1.0
@@ -171,6 +179,9 @@ class EvalConfig:
     opponents: tuple[str, ...] = ("random", "heuristic")
     seed: int = 10_000
     deterministic: bool = True
+    conditioning_games: int = 0
+    """Teacher games whose decisions probe z conditioning at every league validation: the mean
+    pairwise KL of the purchase choice under the archetypes' prototype z (0: no probe)."""
     """Greedy actions when True, policy sampling otherwise. Evaluation has its own RNG."""
     retain_checkpoints: bool = True
     """Save a full checkpoint at every validation point; latest.pt is always resumable."""
@@ -204,6 +215,16 @@ class StrategyConfig:
     library: str | None = None
     """z library (.npz from `carla strategy-bc`); None: the one stored in the init checkpoint."""
     archetypes: tuple[str, ...] = ("city", "expansion", "devcard")
+    advantage_share: float | None = None
+    """Scale the strategy advantage each update so its spread is this fraction of the outcome
+    advantage's (None: weight it by `pseudo_reward_coef`). A fixed coefficient lets the outcome
+    stream swamp the strategy stream when their scales differ (about 10:1 in the first run)."""
+    decay_counts: bool = True
+    """Decay the build-count part of the pseudo-reward with `decay_turns` like the build order
+    (False: counts are rewarded all game; only the opening order fades)."""
+    teachers: tuple[str, ...] = ("heuristic_city", "heuristic_expansion", "heuristic_devcard")
+    """Styled bots whose games `carla strategy-bc` imitates; each one's archetype is its name
+    without "heuristic_" (and a version suffix: heuristic_city_v1 plays the city archetype)."""
     selection: Literal["prescribed", "learned", "mixed", "none"] = "prescribed"
     """How the learner's z is set each episode. mixed: prescribed with `prescribed_prob`, else
     learned by the selector head."""

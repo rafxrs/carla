@@ -11,7 +11,7 @@ league:
   league_exploiters: 1
   schedule: [0.5, 0.25, 0.25]
   updates_per_turn: 10
-  teachers: [heuristic, heuristic_city, heuristic_expansion, heuristic_devcard]
+  teachers: [heuristic, heuristic_city_v1, heuristic_expansion_v1, heuristic_devcard_v1]
   seed_checkpoints:
     - kind: checkpoint
       name: full_trade_7M

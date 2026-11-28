@@ -224,3 +224,85 @@ def test_gnn_uses_same_trade_decoder_contract():
     actions = distribution.sample()
     assert all(game.is_legal(decode_action(row, 0)) for row in actions.tolist())
     assert torch.isfinite(distribution.log_prob(actions)).all()
+
+
+def _counts(offer: TradeOffer) -> list[int]:
+    return [*offer.give, *offer.receive]
+
+
+def test_decoder_never_repeats_forbidden_offers_and_rescores_exactly():
+    from carla.envs.trade_tokens import all_offers
+
+    torch.manual_seed(5)
+    decoder = TradeDecoder(16, 4)
+    hand = torch.tensor([[1, 1, 0, 0, 0]]).expand(256, -1)
+    limit = torch.full((256,), 1)
+    # with this hand and a one-card cap there are 8 offers; forbid all but one of them
+    legal = [
+        o for o in all_offers(4) if sum(o.give) == sum(o.receive) == 1 and o.give[0] + o.give[1]
+    ]
+    assert len(legal) == 8
+    keep = legal[3]
+    forbidden = torch.tensor([_counts(o) for o in legal if o != keep]).expand(256, -1, -1)
+    context = torch.randn(256, 16)
+    tokens, _ = decoder.sample(context, hand, limit, forbidden=forbidden)
+    for row in tokens.tolist():
+        assert tokens_offer(row[: row.index(6) + 1]) == keep
+    score, _ = decoder.score(context, hand, limit, tokens, forbidden=forbidden)
+    assert torch.allclose(score, torch.zeros_like(score), atol=1e-5)  # the only choice left
+
+    # a few forbidden offers: never sampled, and rescoring matches the sampled log-probability
+    hand = torch.tensor([[2, 1, 0, 3, 1]]).expand(256, -1)
+    limit = torch.full((256,), 4)
+    some = [
+        TradeOffer((1, 0, 0, 0, 0), (0, 0, 1, 0, 0)),
+        TradeOffer((0, 0, 0, 1, 0), (0, 1, 0, 0, 0)),
+    ]
+    forbidden = torch.tensor([_counts(o) for o in some] + [[0] * 10]).expand(256, -1, -1)
+    tokens, _ = decoder.sample(context, hand, limit, forbidden=forbidden)
+    sampled = decoder.last_sample_logp.clone()
+    offers = {tokens_offer(r[: r.index(6) + 1]) for r in tokens.tolist()}
+    assert offers.isdisjoint(some)
+    score, _ = decoder.score(context, hand, limit, tokens, forbidden=forbidden)
+    assert torch.allclose(score, sampled, atol=1e-5)
+
+
+def test_decoder_without_forbidden_offers_is_unchanged():
+    torch.manual_seed(6)
+    decoder = TradeDecoder(16, 4)
+    context = torch.randn(64, 16)
+    hand = torch.tensor([[2, 1, 0, 3, 1]]).expand(64, -1)
+    limit = torch.full((64,), 4)
+    tokens, _ = decoder.sample(context, hand, limit)
+    plain, plain_entropy = decoder.score(context, hand, limit, tokens)
+    empty = torch.zeros((64, 3, 10), dtype=torch.long)
+    masked, masked_entropy = decoder.score(context, hand, limit, tokens, forbidden=empty)
+    assert torch.equal(plain, masked) and torch.equal(plain_entropy, masked_entropy)
+
+
+def test_policy_respects_the_no_repeat_rule_end_to_end():
+    from carla.envs.observation import offer_memory
+
+    rules = EngineConfig(allow_domestic_trade=True, forbid_repeat_offers=True)
+    game = post_setup_game(config=rules)
+    give(game, 0, (1, 1, 0, 0, 0))
+    first = TradeOffer((1, 0, 0, 0, 0), (0, 1, 0, 0, 0))
+    game.step(Action(ActionType.PROPOSE_TRADE, trade=first))
+    while game.state.decision_player != 0:
+        game.step(Action(ActionType.REJECT_TRADE))
+    game.step(Action(ActionType.CANCEL_TRADE))
+    encoder = ObservationEncoder(offer_memory=offer_memory(rules))
+    obs = encoder.encode(game, 0)
+    assert obs["trade_offers_made"].shape == (3, 10)
+    assert obs["trade_offers_made"][0].tolist() == _counts(first)
+    assert encoder.observation_space()["trade_offers_made"].shape == (3, 10)
+    policy = build_policy(ModelConfig(hidden_dim=32, mlp_layers=2, trade_decoder="gru"))
+    batch = batch_observations([obs] * 256)
+    batch["masks"]["type"][:] = False
+    batch["masks"]["type"][:, ActionType.PROPOSE_TRADE] = True
+    dist = policy(batch).distribution(batch["masks"])
+    actions = dist.sample()
+    assert torch.isfinite(dist.log_prob(actions)).all()
+    for row in actions.tolist():
+        action = decode_action(row, 0)
+        assert action.trade != first and game.is_legal(action)

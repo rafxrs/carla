@@ -52,6 +52,12 @@ def main() -> int:
     parser.add_argument("--profile-games", type=int, default=10)
     parser.add_argument("--restarts", type=int, default=20)
     parser.add_argument("--baseline", default=BASELINE, help="earlier checkpoint for comparison")
+    parser.add_argument(
+        "--teachers",
+        default="heuristic_city_v1,heuristic_expansion_v1,heuristic_devcard_v1",
+        help="styled bots of the evaluation tables, city/expansion/devcard order (the first "
+        "run's frozen v1 bots by default; use the configs' strategy.teachers)",
+    )
     parser.add_argument("overrides", nargs="*", help="extra dotted overrides for the league")
     args = parser.parse_args()
     root = args.root
@@ -91,6 +97,12 @@ def main() -> int:
         *args.overrides,
     ]
     marker = root / "league_run.txt"
+    if not marker.exists() and (root / "league").exists():
+        # the marker is only written once a league process exits, so recover it after the
+        # pipeline itself was stopped (Ctrl+C, kill, reboot) mid-league
+        saved = sorted(p.parent for p in (root / "league").glob("*/league_state.pt"))
+        if saved:
+            marker.write_text(str(saved[-1]))
     for attempt in range(args.restarts + 1):
         run_dir = Path(marker.read_text().strip()) if marker.exists() else None
         if run_dir is not None and (run_dir / "metadata.json").exists():
@@ -117,15 +129,14 @@ def main() -> int:
             carla("league-report", str(run_dir)), stdout=stream, stderr=subprocess.STDOUT
         )
     main_agent = run_dir / "learners" / "main_0.pt"
+    city, expansion, devcard = args.teachers.split(",")
     tables = [
         "heuristic,heuristic,heuristic",
-        "heuristic_city,heuristic_city,heuristic_city",
-        "heuristic_expansion,heuristic_expansion,heuristic_expansion",
-        "heuristic_devcard,heuristic_devcard,heuristic_devcard",
-        "heuristic_city,heuristic_expansion,heuristic_devcard",
+        *(",".join([bot] * 3) for bot in (city, expansion, devcard)),
+        f"{city},{expansion},{devcard}",
     ]
     if Path(args.baseline).exists():
-        tables.append(f"ppo-sampled:{args.baseline},heuristic,heuristic_city")
+        tables.append(f"ppo-sampled:{args.baseline},heuristic,{city}")
     subjects = {
         "main_select": f"ppo-sampled:{main_agent}@select",
         "main_none": f"ppo-sampled:{main_agent}@none",
@@ -159,8 +170,8 @@ def main() -> int:
                     "profile",
                     f"ppo-sampled:{main_agent}@{variant}",
                     "heuristic",
-                    "heuristic_city",
-                    "heuristic_expansion",
+                    city,
+                    expansion,
                     "--games",
                     str(args.profile_games),
                     "--config",

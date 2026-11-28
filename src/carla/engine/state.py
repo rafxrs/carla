@@ -106,6 +106,11 @@ class GameState:
         default_factory=lambda: [None] * NUM_PLAYERS
     )
     """Each seat's counteroffer, from that seat's side (what it gives, what it wants)."""
+    offers_made: list[list[TradeOffer]] = field(
+        default_factory=lambda: [[] for _ in range(NUM_PLAYERS)]
+    )
+    """Terms each seat proposed this turn (offers and counteroffers, from its own side); kept
+    only under `forbid_repeat_offers`, which makes repeating them illegal."""
 
     @classmethod
     def initial(cls, board: Board, config: EngineConfig) -> "GameState":
@@ -130,6 +135,10 @@ class GameState:
         trading = self.config.allow_domestic_trade
         for f in fields(self):
             if f.name in _NEGOTIATION and not trading:
+                continue
+            if f.name == "offers_made":
+                if self.config.forbid_repeat_offers:
+                    out[f.name] = [[_offer_to_json(o) for o in row] for row in self.offers_made]
                 continue
             value = getattr(self, f.name)
             if f.name in ("board", "config"):
@@ -161,6 +170,10 @@ class GameState:
                 _offer_from_json(o) for o in data["trade_counteroffers"]
             ]
         for name in _MATRICES:
+            if name == "offers_made":
+                if name in data:
+                    kwargs[name] = [[_offer_from_json(o) for o in row] for row in data[name]]
+                continue
             kwargs[name] = [list(row) for row in data[name]]
         return cls(**kwargs)
 
@@ -168,7 +181,7 @@ class GameState:
         return sum(self.hands[player])
 
 
-_MATRICES = ("hands", "dev_hands", "dev_played")
+_MATRICES = ("hands", "dev_hands", "dev_played", "offers_made")
 _LISTS = tuple(
     f.name for f in fields(GameState) if f.name not in _MATRICES and str(f.type).startswith("list[")
 )

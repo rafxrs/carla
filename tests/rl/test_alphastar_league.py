@@ -230,3 +230,66 @@ def test_league_runs_snapshots_resets_and_resumes(tmp_path):
     assert steps >= 320
     train_league(replace(cfg, league=replace(cfg.league, total_env_steps=480)), resume=run)
     assert torch.load(run / "league_state.pt", weights_only=False)["total_steps"] >= 480
+
+
+def test_league_keeps_z_options_and_probes_conditioning(tmp_path):
+    """Strategy advantage share, all-game count reward, KL anneal and the conditioning probe."""
+    import csv
+    import json
+
+    cfg = load_config("configs/alphacat_smoke.yaml")
+    cfg = replace(
+        cfg,
+        engine=replace(cfg.engine, max_turns=4),
+        runtime=replace(cfg.runtime, num_workers=1, envs_per_worker=2, output_dir=str(tmp_path)),
+        ppo=replace(cfg.ppo, rollout_steps=16, minibatch_size=32),
+        eval=replace(cfg.eval, every_env_steps=0),
+    )
+    bc = strategy_behaviour_clone(cfg, tmp_path / "bc", games=3, epochs=1, eval_boards=0)
+    cfg = replace(
+        cfg,
+        league=replace(
+            cfg.league,
+            init_checkpoint=str(bc),
+            total_env_steps=128,
+            updates_per_turn=1,
+            main_exploiters=0,
+            league_exploiters=0,
+            schedule=(1.0, 0.0, 0.0),
+            tables_per_plan=8,
+        ),
+        strategy=replace(
+            cfg.strategy, advantage_share=0.5, decay_counts=False, pseudo_reward_prob=1.0
+        ),
+        ppo=replace(
+            cfg.ppo,
+            reference_checkpoint=str(bc),
+            reference_kl_coef=0.2,
+            reference_kl_final=0.05,
+            reference_kl_anneal_steps=64,
+        ),
+        eval=replace(cfg.eval, every_env_steps=64, boards=1, conditioning_games=2),
+    )
+    run = train_league(cfg)
+    probes = [json.loads(line) for line in (run / "conditioning.jsonl").read_text().splitlines()]
+    # one probe per validation (4-turn games here are too short for purchase states)
+    assert [p["env_steps"] for p in probes] == sorted(p["env_steps"] for p in probes)
+    assert len(probes) >= 2 and all(p["learner"] == "main_0" and "mean_kl" in p for p in probes)
+    with (run / "updates.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    weights = [float(r["reference_kl_weight"]) for r in rows]
+    assert weights[0] <= 0.2 and weights[-1] == pytest.approx(0.05)
+    assert all(r["strategy_scale"] for r in rows)
+
+
+def test_reference_kl_weight_anneals_linearly():
+    from carla.config.schema import PPOConfig
+    from carla.models.factory import build_policy
+    from carla.rl.ppo import PPOLearner
+
+    cfg = load_config("configs/alphacat_smoke.yaml")
+    ppo = PPOConfig(reference_kl_coef=0.2, reference_kl_final=0.05, reference_kl_anneal_steps=1000)
+    learner = PPOLearner(build_policy(cfg.model), ppo)
+    for progress, expected in ((0, 0.2), (500, 0.125), (1000, 0.05), (5000, 0.05)):
+        learner.progress = progress
+        assert learner.reference_coef() == pytest.approx(expected)

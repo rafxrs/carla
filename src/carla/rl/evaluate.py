@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from carla.agents import TEACHERS, make_agent
+from carla.agents import STYLED_BOTS, make_agent
 from carla.config.loader import from_dict
 from carla.config.schema import ExperimentConfig
 from carla.engine.rng import derive_seed
@@ -20,7 +20,7 @@ from carla.rl.checkpoint import isolated_rng
 from carla.rl.metrics import EVALUATION_FIELDS
 from carla.utils.logging import CsvJournal
 
-EVAL_BOTS = ("random", "heuristic", *TEACHERS)
+EVAL_BOTS = ("random", "heuristic", *STYLED_BOTS)
 
 
 @dataclass(frozen=True)

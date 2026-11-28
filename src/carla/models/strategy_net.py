@@ -381,6 +381,9 @@ class StrategyNet(PolicyNetwork):
             trade_context=gated if self.trade_decoder is not None else None,
             trade_hand=obs["own_hand_counts"] if self.trade_decoder is not None else None,
             trade_limit=obs["trade_card_limit"] if self.trade_decoder is not None else None,
+            trade_forbidden=(
+                obs.get("trade_offers_made") if self.trade_decoder is not None else None
+            ),
             strategy_value=(
                 self.strategy_value(trunk).squeeze(1) if self.strategy_value is not None else None
             ),

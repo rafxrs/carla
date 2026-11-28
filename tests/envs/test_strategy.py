@@ -188,3 +188,29 @@ def test_strategy_reward_reaches_the_env_info():
     info = env.step(env.action_space.sample())[4]
     assert "strategy_reward" in info
     assert len(z_build_order(encode_z(stats))) <= BUILD_ORDER_LENGTH
+
+
+def test_count_reward_can_outlast_the_build_order_decay():
+    from dataclasses import replace
+
+    import numpy as np
+
+    from carla.config.schema import StrategyConfig
+    from carla.engine.game import Game
+    from carla.envs.strategy import StrategyController, StrategyLibrary, StrategyStats, encode_z
+
+    target = StrategyStats()
+    target.build_order = [1, 1, 1]
+    target.counts = np.asarray([3, 0, 0, 0, 0, 0, 0], dtype=np.float32)
+    library = StrategyLibrary({"city": np.stack([encode_z(target)])})
+    game = Game(seed=0)
+    game.state.turn = 500  # long after decay_turns: the order no longer pays
+    for decay_counts, pays in ((True, False), (False, True)):
+        config = replace(StrategyConfig(archetypes=("city",)), decay_counts=decay_counts)
+        controller = StrategyController(
+            config, "prescribed", library=library, archetype="city", reward_active=True
+        )
+        stats = StrategyStats()
+        controller.reward(game, stats)
+        stats.counts = np.asarray([1, 0, 0, 0, 0, 0, 0], dtype=np.float32)
+        assert (controller.reward(game, stats) > 0) == pays

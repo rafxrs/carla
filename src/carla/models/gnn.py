@@ -311,6 +311,9 @@ class GNNPolicy(PolicyNetwork):
             trade_context=context if self.trade_decoder is not None else None,
             trade_hand=obs["own_hand_counts"] if self.trade_decoder is not None else None,
             trade_limit=obs["trade_card_limit"] if self.trade_decoder is not None else None,
+            trade_forbidden=(
+                obs.get("trade_offers_made") if self.trade_decoder is not None else None
+            ),
         )
 
     def auxiliary_loss(self, output: PolicyOutput, obs: dict[str, Tensor]) -> Tensor | None:

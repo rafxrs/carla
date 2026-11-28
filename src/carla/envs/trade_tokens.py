@@ -5,6 +5,8 @@ policy actions; it is never part of a `TradeOffer` or the codec's output.
 """
 
 from collections.abc import Sequence
+from functools import cache
+from itertools import combinations_with_replacement
 
 from carla.engine.actions import TradeOffer
 from carla.engine.constants import NUM_RESOURCES
@@ -50,3 +52,18 @@ def tokens_offer(tokens: Sequence[int]) -> TradeOffer:
     if any(a and b for a, b in zip(give, receive, strict=True)):
         raise ValueError("the same resource cannot appear on both sides")
     return TradeOffer(give, receive)
+
+
+@cache
+def all_offers(max_cards: int) -> tuple[TradeOffer, ...]:
+    """Every canonical offer with 1..max_cards cards a side (4000 for four cards)."""
+    out = []
+    for n_give in range(1, max_cards + 1):
+        for give_cards in combinations_with_replacement(range(NUM_RESOURCES), n_give):
+            give = tuple(give_cards.count(r) for r in range(NUM_RESOURCES))
+            left = [r for r in range(NUM_RESOURCES) if not give[r]]
+            for n_receive in range(1, max_cards + 1):
+                for receive_cards in combinations_with_replacement(left, n_receive):
+                    receive = tuple(receive_cards.count(r) for r in range(NUM_RESOURCES))
+                    out.append(TradeOffer(give, receive))
+    return tuple(out)

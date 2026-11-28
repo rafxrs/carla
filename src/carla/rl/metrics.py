@@ -46,6 +46,8 @@ STRATEGY_UPDATE_FIELDS = (
     "selector_entropy",
     "selections",
     "upgo_loss",
+    "strategy_scale",
+    "reference_kl_weight",
 )
 """Strategy pseudo-reward critic, selector and UPGO statistics (empty when unused)."""
 UPDATE_FIELDS = (

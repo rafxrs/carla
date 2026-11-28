@@ -27,7 +27,7 @@ from carla.engine.game import Game
 from carla.engine.rng import derive_seed
 from carla.engine.text import describe_state
 from carla.envs.action_space import HEAD_NAMES, HEAD_SIZES, decode_action, encode_action
-from carla.envs.observation import ObservationEncoder
+from carla.envs.observation import ObservationEncoder, offer_memory
 from carla.envs.rewards import potential, public_victory_points, step_rewards
 from carla.envs.strategy import StrategyController, StrategyStats, track_step
 
@@ -60,7 +60,9 @@ class CatanAECEnv:
         self.engine_config = engine_config or EngineConfig()
         self.config = env_config or EnvConfig()
         self.encoder = encoder or ObservationEncoder(
-            self.config.max_events, self.config.strategic_features
+            self.config.max_events,
+            self.config.strategic_features,
+            offer_memory(self.engine_config),
         )
         self._game: Game | None = None
         self._pending: list[list[Event]] = [[] for _ in range(NUM_PLAYERS)]

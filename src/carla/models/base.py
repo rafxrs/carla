@@ -34,6 +34,9 @@ class PolicyOutput:
     """(B, 5) exact counts of the acting player's resources."""
     trade_limit: Tensor | None = None
     """(B, 1) engine card cap per side; -1 means no engine cap."""
+    trade_forbidden: Tensor | None = None
+    """(B, K, 10) give/receive counts of the actor's offers this turn (zero rows unused), which
+    the decoder may not repeat; None when repeats are allowed."""
     strategy_value: Tensor | None = None
     """(B,) critic of the strategy pseudo-reward (strategy-conditioned models)."""
     strategy_logits: Tensor | None = None
@@ -50,6 +53,7 @@ class PolicyOutput:
                 self.trade_context,
                 self.trade_hand,
                 self.trade_limit,
+                self.trade_forbidden,
             )
         return FactoredDistribution(self.logits, masks)
 
@@ -141,6 +145,7 @@ def cat_outputs(outputs: list[PolicyOutput], state: Tensor | None) -> PolicyOutp
         trade_context=_cat([o.trade_context for o in outputs]),
         trade_hand=_cat([o.trade_hand for o in outputs]),
         trade_limit=_cat([o.trade_limit for o in outputs]),
+        trade_forbidden=_cat([o.trade_forbidden for o in outputs]),
         strategy_value=_cat([o.strategy_value for o in outputs]),
         strategy_logits=_cat([o.strategy_logits for o in outputs]),
     )
@@ -167,6 +172,7 @@ def replace_rows(out: PolicyOutput, index: Tensor, sub: PolicyOutput) -> PolicyO
         trade_context=put(out.trade_context, sub.trade_context),
         trade_hand=put(out.trade_hand, sub.trade_hand),
         trade_limit=put(out.trade_limit, sub.trade_limit),
+        trade_forbidden=put(out.trade_forbidden, sub.trade_forbidden),
         strategy_value=put(out.strategy_value, sub.strategy_value),
         strategy_logits=put(out.strategy_logits, sub.strategy_logits),
     )

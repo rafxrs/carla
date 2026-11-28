@@ -156,8 +156,14 @@ def strategy_distance(
 ) -> float:
     """D(stats, z): edit distance of the build-order prefixes of equal length (normalized by
     the full length) plus the mean L1 distance of the normalized counts."""
+    order, counts = distance_parts(stats, z)
+    return build_order_weight * order + statistics_weight * counts
+
+
+def distance_parts(stats: StrategyStats, z: np.ndarray) -> tuple[float, float]:
+    """(build-order distance, count distance) of `strategy_distance`, unweighted."""
     if z[Z_PRESENT] <= 0:
-        return 0.0
+        return 0.0, 0.0
     target = z_build_order(z)
     n = min(len(stats.build_order), len(target))
     bo = levenshtein(stats.build_order[:n], target[:n]) / BUILD_ORDER_LENGTH
@@ -165,7 +171,7 @@ def strategy_distance(
     if len(stats.build_order) > len(target):
         bo += (min(len(stats.build_order), BUILD_ORDER_LENGTH) - len(target)) / BUILD_ORDER_LENGTH
     counts = float(np.abs(stats.normalized() - z[Z_BUILD:Z_PRESENT]).mean())
-    return build_order_weight * bo + statistics_weight * counts
+    return bo, counts
 
 
 def reward_decay(turn: int, decay_turns: tuple[int, ...]) -> float:
@@ -259,7 +265,7 @@ class StrategyController:
         """Selections made this episode (archetype index; len(archetypes) = none)."""
         self.switches = 0
         self._last_selection_turn: int | None = None
-        self._distance: float | None = None
+        self._distance: tuple[float, float] | None = None
         self._pending_cost = 0.0
 
     @property
@@ -298,22 +304,29 @@ class StrategyController:
             self.archetype = names[choice]
             self.z = self.library.sample(self.archetype, self.rng, self.reward_active)
         # A new z starts a new distance baseline: the switch itself pays nothing but its cost.
-        self._distance = self._current_distance(stats)
+        self._distance = self._parts(stats)
 
     def _current_distance(self, stats: StrategyStats) -> float:
         return strategy_distance(
             stats, self.z, self.config.build_order_weight, self.config.statistics_weight
         )
 
+    def _parts(self, stats: StrategyStats) -> tuple[float, float]:
+        order, counts = distance_parts(stats, self.z)
+        return self.config.build_order_weight * order, self.config.statistics_weight * counts
+
     def reward(self, game, stats: StrategyStats) -> float:
         """Strategy pseudo-reward since the previous call (0 when inactive)."""
         if not self.reward_active:
             self._pending_cost = 0.0
             return 0.0
-        distance = self._current_distance(stats)
-        previous = distance if self._distance is None else self._distance
-        self._distance = distance
-        value = reward_decay(game.turn, self.config.decay_turns) * (previous - distance)
+        order, counts = self._parts(stats)
+        # (a float baseline comes from a controller pickled before the split: start afresh)
+        before = self._distance if isinstance(self._distance, tuple) else (order, counts)
+        self._distance = (order, counts)
+        decay = reward_decay(game.turn, self.config.decay_turns)
+        count_decay = decay if self.config.decay_counts else 1.0
+        value = decay * (before[0] - order) + count_decay * (before[1] - counts)
         value -= self._pending_cost
         self._pending_cost = 0.0
         return float(value)

@@ -22,13 +22,14 @@ import csv
 import json
 import logging
 import multiprocessing as mp
+import re
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from carla.agents import TEACHERS, make_agent
+from carla.agents import make_agent
 from carla.config.loader import to_dict
 from carla.config.schema import ExperimentConfig
 from carla.engine.actions import ActionType
@@ -58,14 +59,15 @@ log = logging.getLogger(__name__)
 
 
 def archetype_of(teacher: str) -> str:
-    return teacher.removeprefix("heuristic_")
+    """heuristic_city -> city; versioned bots keep their archetype (heuristic_city_v1 -> city)."""
+    return re.sub(r"_v\d+$", "", teacher.removeprefix("heuristic_"))
 
 
 def _play(args: tuple) -> list[dict]:
     config, jobs, width, truth = args
     torch.set_num_threads(1)
     max_cards = config.model.max_trade_cards_per_side if width > len(HEAD_NAMES) else None
-    table_pool = (*TEACHERS, "heuristic")
+    table_pool = (*config.strategy.teachers, "heuristic")
     games = []
     for seed, teacher in jobs:
         rng = np.random.default_rng(derive_seed(seed, "table"))
@@ -121,7 +123,9 @@ def collect_strategy_demonstrations(
     seed: int = 0,
     workers: int = 1,
 ) -> tuple[dict, StrategyLibrary]:
-    """Teacher games (balanced over `TEACHERS`) flattened for training, and their z library."""
+    """Teacher games (balanced over `strategy.teachers`) flattened for training, and their z
+    library."""
+    teachers = config.strategy.teachers
     with torch.no_grad():
         env = CatanEnv(config.engine, config.env, [make_agent("random") for _ in range(3)])
         probe, _ = env.reset(seed=0)
@@ -132,7 +136,7 @@ def collect_strategy_demonstrations(
         batch = batch_observations([probe])
         width = int(policy.eval()(batch).distribution(batch["masks"]).sample().shape[1])
     jobs = [
-        (derive_seed(seed, "strategy-demonstration", g), TEACHERS[g % len(TEACHERS)])
+        (derive_seed(seed, "strategy-demonstration", g), teachers[g % len(teachers)])
         for g in range(games)
     ]
     chunks = [jobs[i::workers] for i in range(workers) if jobs[i::workers]]
@@ -144,7 +148,7 @@ def collect_strategy_demonstrations(
             results = pool.map(_play, args)
     played = [g for chunk in results for g in chunk]
     library = StrategyLibrary(
-        {archetype_of(t): np.stack([g["z"] for g in played if g["teacher"] == t]) for t in TEACHERS}
+        {archetype_of(t): np.stack([g["z"] for g in played if g["teacher"] == t]) for t in teachers}
     )
     archetypes = config.strategy.archetypes
     rng = np.random.default_rng(derive_seed(seed, "strategy-mask"))
@@ -237,7 +241,7 @@ def strategy_behaviour_clone(
     )
     library.save(output / "strategy_library.npz")
     teachers = data["teachers"]
-    for t in TEACHERS:
+    for t in config.strategy.teachers:
         won = [w for w, name in zip(data["won"], teachers, strict=True) if name == t]
         log.info("teacher %s: %d games, win rate %.3f", t, len(won), float(np.mean(won)))
     policy.to(device)

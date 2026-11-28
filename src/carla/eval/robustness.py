@@ -29,6 +29,7 @@ DEFAULT_TABLES = (
     ("heuristic_expansion", "heuristic_expansion", "heuristic_expansion"),
     ("heuristic_devcard", "heuristic_devcard", "heuristic_devcard"),
     ("heuristic_city", "heuristic_expansion", "heuristic_devcard"),
+    ("heuristic_contest", "heuristic_contest", "heuristic_contest"),
 )
 
 

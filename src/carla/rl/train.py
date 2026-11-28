@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from carla.agents import TEACHERS, make_agent
+from carla.agents import STYLED_BOTS, make_agent
 from carla.config import save_config, to_dict
 from carla.config.loader import from_dict
 from carla.config.schema import ExperimentConfig
@@ -89,7 +89,7 @@ def validate_strategy(config: ExperimentConfig) -> None:
         raise ValueError("ppo.upgo_coef and strategy_value_coef cannot be negative")
 
 
-EVAL_BOTS = ("random", "heuristic", *TEACHERS)
+EVAL_BOTS = ("random", "heuristic", *STYLED_BOTS)
 
 
 def _validate(config: ExperimentConfig) -> None:
@@ -187,6 +187,7 @@ def train(
         str(device),
         strategy_coef=config.strategy.pseudo_reward_coef if config.strategy.enabled else 0.0,
         selector_entropy_coef=config.strategy.selector_entropy_coef,
+        strategy_share=config.strategy.advantage_share if config.strategy.enabled else None,
     )
     library = load_library(config, init_from or resume)
     strategies = (
@@ -440,6 +441,7 @@ def train(
                 torch.cuda.synchronize(device)
             collection_seconds = time.perf_counter() - start
             start = time.perf_counter()
+            learner.progress = env_steps
             stats = learner.update(batches)
             if device.type == "cuda":
                 torch.cuda.synchronize(device)

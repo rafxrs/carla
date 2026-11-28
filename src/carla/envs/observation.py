@@ -10,6 +10,7 @@ from collections.abc import Sequence
 import numpy as np
 from gymnasium import spaces
 
+from carla.engine.config import EngineConfig
 from carla.engine.constants import (
     DESERT,
     NUM_DEV_CARD_TYPES,
@@ -55,6 +56,15 @@ _RESOURCE_EVENTS = (EventKind.DISCARDED, EventKind.RESOURCE_STOLEN, EventKind.MO
 _DEV_EVENTS = (EventKind.DEV_CARD_BOUGHT, EventKind.DEV_CARD_PLAYED)
 
 
+def offer_memory(config: EngineConfig) -> int:
+    """Rows of trade_offers_made for games under `config`: the offers a seat can make in a
+    turn when repeats are forbidden, else 0 (no such key)."""
+    if not (config.allow_domestic_trade and config.forbid_repeat_offers):
+        return 0
+    assert config.max_trade_proposals_per_turn is not None  # EngineConfig checks it
+    return config.max_trade_proposals_per_turn
+
+
 class ObservationEncoder:
     """Turns (game, observer, recent events) into a dict of float32 arrays plus action masks.
 
@@ -66,12 +76,18 @@ class ObservationEncoder:
     counteroffers by relative seat,
     events (max_events, EVENT_FEATURES) + event_mask: public events since the observer's last
     decision (input of the belief module), masks: see `carla.envs.action_space`.
-    With `strategic`, the planning arrays of `carla.envs.strategy_features` are added.
+    With `strategic`, the planning arrays of `carla.envs.strategy_features` are added. With
+    `offer_memory` > 0 (games under `forbid_repeat_offers`), trade_offers_made
+    (offer_memory, 10) holds the give and receive counts of the observer's offers this turn
+    (zero rows unused), which the trade decoder masks out.
     """
 
-    def __init__(self, max_events: int = 64, strategic: bool = False) -> None:
+    def __init__(
+        self, max_events: int = 64, strategic: bool = False, offer_memory: int = 0
+    ) -> None:
         self.max_events = max_events
         self.strategic = strategic
+        self.offer_memory = offer_memory
         self._strategy = StrategyFeatureEncoder() if strategic else None
         self._static_board = None
         self._static: tuple[np.ndarray, np.ndarray] | None = None
@@ -80,6 +96,15 @@ class ObservationEncoder:
         def box(*shape: int) -> spaces.Box:
             return spaces.Box(-np.inf, np.inf, shape=shape, dtype=np.float32)
 
+        offers = (
+            {
+                "trade_offers_made": spaces.Box(
+                    0, 100, shape=(self.offer_memory, 2 * NUM_RESOURCES), dtype=np.int64
+                )
+            }
+            if self.offer_memory
+            else {}
+        )
         strategic = (
             {
                 "corner_strategy": box(NUM_CORNERS, CORNER_STRATEGY_FEATURES),
@@ -93,6 +118,7 @@ class ObservationEncoder:
         return spaces.Dict(
             {
                 **strategic,
+                **offers,
                 "tiles": box(NUM_TILES, TILE_FEATURES),
                 "corners": box(NUM_CORNERS, CORNER_FEATURES),
                 "edges": box(NUM_EDGES, EDGE_FEATURES),
@@ -231,6 +257,12 @@ class ObservationEncoder:
 
                 stats = [StrategyStats() for _ in range(NUM_PLAYERS)]
             extra = self._strategy.encode(game, observer, stats, last_action_type)
+        memory = getattr(self, "offer_memory", 0)  # encoders pickled before it existed: 0
+        if memory:
+            made = np.zeros((memory, 2 * NUM_RESOURCES), dtype=np.int64)
+            for i, offer in enumerate(s.offers_made[observer][-memory:]):
+                made[i] = (*offer.give, *offer.receive)
+            extra["trade_offers_made"] = made
         return {
             **extra,
             "tiles": tiles,

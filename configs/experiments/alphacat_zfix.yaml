@@ -1,0 +1,33 @@
+# Short test of keeping z meaningful through RL (item 1 of the post-run analysis).
+# The first run (alphacat_league) lost its z conditioning: the strategy advantage was about a
+# tenth of the outcome advantage, the count reward faded after 30 own turns, and the KL pull
+# to the behaviour clone was too weak. Same start (runs/alphacat/bc/bc.pt), same v1 teachers
+# and tables, but:
+# - the strategy advantage is rescaled to half the outcome advantage's spread every update,
+# - build counts are rewarded all game (only the opening order fades),
+# - the pseudo-reward is active in 75% of strategy episodes (was 50%),
+# - a stronger KL to the clone (0.2) is annealed to the first run's 0.05 over 2M decisions,
+# - the conditioning probe (mean pairwise KL of purchases under each archetype's z) runs
+#   at every validation, so a collapse shows within the first few hundred thousand decisions.
+# Only a main agent learns (no exploiters): the whole budget goes to the question.
+#   carla league configs/experiments/alphacat_zfix.yaml
+extends: alphacat_league.yaml
+name: alphacat_zfix
+league:
+  main_exploiters: 0
+  league_exploiters: 0
+  schedule: [1.0, 0.0, 0.0]
+  total_env_steps: 2000000
+strategy:
+  advantage_share: 0.5
+  decay_counts: false
+  pseudo_reward_prob: 0.75
+ppo:
+  reference_kl_coef: 0.2
+  reference_kl_final: 0.05
+  reference_kl_anneal_steps: 2000000
+eval:
+  every_env_steps: 250000
+  conditioning_games: 40
+runtime:
+  output_dir: runs/alphacat_zfix

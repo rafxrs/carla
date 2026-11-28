@@ -36,5 +36,9 @@ class RandomAgent(Agent):
             give = [0] * NUM_RESOURCES
             receive = [0] * NUM_RESOURCES
             give[give_resource] = receive[receive_resource] = 1
-            return Action(ActionType.PROPOSE_TRADE, trade=TradeOffer(tuple(give), tuple(receive)))
+            offer = TradeOffer(tuple(give), tuple(receive))
+            s = game.state
+            if s.config.forbid_repeat_offers and offer in s.offers_made[seat]:
+                return action  # an enumerated (so not repeated) offer instead
+            return Action(ActionType.PROPOSE_TRADE, trade=offer)
         return action

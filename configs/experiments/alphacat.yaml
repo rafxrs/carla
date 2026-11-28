@@ -60,6 +60,8 @@ ppo:
 strategy:
   enabled: true
   archetypes: [city, expansion, devcard]
+  # The first AlphaCat run (runs/alphacat) used the frozen v1 bots; new runs choose their own.
+  teachers: [heuristic_city_v1, heuristic_expansion_v1, heuristic_devcard_v1]
   selection: mixed
   prescribed_prob: 0.5
   none_prob: 0.1
@@ -73,14 +75,14 @@ strategy:
 opponents:
   pool:
     - kind: heuristic
-    - kind: heuristic_city
-    - kind: heuristic_expansion
-    - kind: heuristic_devcard
+    - kind: heuristic_city_v1
+    - kind: heuristic_expansion_v1
+    - kind: heuristic_devcard_v1
 eval:
   every_env_steps: 1000000
   boards: 10
   deterministic: false  # Greedy play loops for imitation-initialized policies; sample instead.
-  opponents: [heuristic, "heuristic_city,heuristic_expansion,heuristic_devcard"]
+  opponents: [heuristic, "heuristic_city_v1,heuristic_expansion_v1,heuristic_devcard_v1"]
 runtime:
   num_workers: 11
   envs_per_worker: 16

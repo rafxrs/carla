@@ -12,6 +12,7 @@ also written as a plain checkpoint (`learners/<id>.pt`, usable as `ppo:<path>`),
 league is resumable from `league_state.pt`.
 """
 
+import json
 import logging
 import time
 from dataclasses import asdict, dataclass
@@ -155,6 +156,7 @@ class LeagueTrainer:
             str(self.device),
             strategy_coef=strategy.pseudo_reward_coef if strategy.enabled else 0.0,
             selector_entropy_coef=strategy.selector_entropy_coef,
+            strategy_share=strategy.advantage_share if strategy.enabled else None,
         )
         player.strategy_aware = policy.uses_strategy
         player.selector = policy.num_strategies > 0
@@ -271,6 +273,7 @@ class LeagueTrainer:
             str(self.device),
             strategy_coef=strategy.pseudo_reward_coef if strategy.enabled else 0.0,
             selector_entropy_coef=strategy.selector_entropy_coef,
+            strategy_share=strategy.advantage_share if strategy.enabled else None,
         )
         slot.learner.version = version
         player.generation += 1
@@ -497,6 +500,50 @@ class LeagueTrainer:
                 learner_stats if previous is None else 0.98 * previous + 0.02 * learner_stats
             )
 
+    def _conditioning_probe(self) -> dict | None:
+        """Fixed teacher decisions on which z conditioning is measured (`eval.conditioning_games`;
+        the same games on every resume, from the run's seed)."""
+        cfg = self.config
+        if not (cfg.eval.conditioning_games and cfg.strategy.enabled and self.library):
+            return None
+        import copy
+
+        from carla.rl.strategy_imitation import collect_strategy_demonstrations
+
+        policy = copy.deepcopy(next(iter(self.learners.values())).policy).cpu()
+        games = max(cfg.eval.conditioning_games, len(cfg.strategy.teachers))  # one each
+        data, _ = collect_strategy_demonstrations(
+            cfg,
+            policy,
+            games,
+            seed=derive_seed(cfg.seed, "conditioning-probe"),
+            workers=max(1, min(cfg.runtime.num_workers, games)),
+        )
+        log.info("conditioning probe: %d teacher decisions", len(data["actions"]))
+        return data
+
+    def _log_conditioning(self, pid: str, slot: "LearnerSlot") -> None:
+        if getattr(self, "probe", None) is None:
+            return
+        from carla.rl.strategy_imitation import conditioning_sensitivity
+
+        result = conditioning_sensitivity(
+            slot.policy, self.probe, self.library, self.config, self.device
+        )
+        shares = ", ".join(
+            f"{name}: " + " ".join(f"{k} {v:.2f}" for k, v in probs.items() if k != "end_turn")
+            for name, probs in result["archetypes"].items()
+        )
+        log.info(
+            "league conditioning %s at %d decisions: mean pairwise KL %.4f (%s)",
+            pid,
+            slot.steps,
+            result["mean_kl"],
+            shares,
+        )
+        with (self.run_dir / "conditioning.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"learner": pid, "env_steps": slot.steps, **result}) + "\n")
+
     def _evaluate(self) -> None:
         cfg = self.config
         if self.last_evaluation == self.total_steps:
@@ -505,6 +552,7 @@ class LeagueTrainer:
         for pid, slot in self.learners.items():
             if slot.player.role != MAIN:
                 continue
+            self._log_conditioning(pid, slot)
             for opponent in cfg.eval.opponents:
                 result = evaluate_policy(
                     slot.policy,
@@ -549,6 +597,7 @@ class LeagueTrainer:
             self._open_journals(committed)
         self._start_pool(saved_workers)
         assert self.pool is not None
+        self.probe = self._conditioning_probe()
         self.started = time.perf_counter()
         main_ids = [pid for pid, s in self.learners.items() if s.player.role == MAIN]
         if not self.resumed and cfg.eval.every_env_steps:
@@ -596,6 +645,7 @@ class LeagueTrainer:
         )
         collection = time.perf_counter() - start
         start = time.perf_counter()
+        slot.learner.progress = slot.steps
         stats = slot.learner.update(batches)
         update = time.perf_counter() - start
         samples = sum(map(len, batches))

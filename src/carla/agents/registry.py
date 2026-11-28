@@ -5,7 +5,13 @@ from collections.abc import Callable
 from carla.agents.base import Agent
 from carla.agents.heuristic import HeuristicAgent
 from carla.agents.random_agent import RandomAgent
-from carla.agents.strategic import CityHeuristic, DevCardHeuristic, ExpansionHeuristic
+from carla.agents.strategic import (
+    CityHeuristic,
+    ContestHeuristic,
+    DevCardHeuristic,
+    ExpansionHeuristic,
+)
+from carla.agents.strategic_v1 import CityHeuristicV1, DevCardHeuristicV1, ExpansionHeuristicV1
 
 AGENTS: dict[str, Callable[[], Agent]] = {
     "random": RandomAgent,
@@ -14,9 +20,17 @@ AGENTS: dict[str, Callable[[], Agent]] = {
     "heuristic_city": CityHeuristic,
     "heuristic_expansion": ExpansionHeuristic,
     "heuristic_devcard": DevCardHeuristic,
+    "heuristic_contest": ContestHeuristic,
+    "heuristic_city_v1": CityHeuristicV1,
+    "heuristic_expansion_v1": ExpansionHeuristicV1,
+    "heuristic_devcard_v1": DevCardHeuristicV1,
 }
 TEACHERS = ("heuristic_city", "heuristic_expansion", "heuristic_devcard")
 """Strategy-styled teachers (`carla.agents.strategic`); their archetypes are the suffixes."""
+V1_TEACHERS = ("heuristic_city_v1", "heuristic_expansion_v1", "heuristic_devcard_v1")
+"""The frozen first-version teachers of the first AlphaCat run (`carla.agents.strategic_v1`)."""
+STYLED_BOTS = (*TEACHERS, "heuristic_contest", *V1_TEACHERS)
+"""Every styled bot; heuristic_contest races rivals to sites (an opponent, not a teacher)."""
 """Trained checkpoints are agents too: "ppo:<checkpoint path>" (see `policy_agent`)."""
 
 

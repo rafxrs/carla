@@ -103,6 +103,7 @@ class PPOLearner:
         *,
         strategy_coef: float = 0.0,
         selector_entropy_coef: float = 0.0,
+        strategy_share: float | None = None,
     ) -> None:
         self.device = torch.device(device)
         self.policy = policy.to(self.device)
@@ -113,6 +114,16 @@ class PPOLearner:
         self.version = 0
         self.strategy_coef = strategy_coef
         self.selector_entropy_coef = selector_entropy_coef
+        self.strategy_share = strategy_share
+        self.progress = 0
+        """Learner decisions so far (set by the trainer; drives the reference KL anneal)."""
+
+    def reference_coef(self) -> float:
+        cfg = self.config
+        if cfg.reference_kl_final is None or cfg.reference_kl_anneal_steps <= 0:
+            return cfg.reference_kl_coef
+        frac = min(1.0, self.progress / cfg.reference_kl_anneal_steps)
+        return cfg.reference_kl_coef + frac * (cfg.reference_kl_final - cfg.reference_kl_coef)
 
     @property
     def sequence_mode(self) -> bool:
@@ -166,7 +177,17 @@ class PPOLearner:
             )
             strategy_adv = torch.as_tensor(np.concatenate(s_adv), device=dev)
             strategy_returns = torch.as_tensor(np.concatenate(s_ret), device=dev)
-            combined = advantages_t + self.strategy_coef * strategy_adv
+            if self.strategy_share is not None:
+                # fixed share of the outcome stream's spread, whatever the raw scales
+                scale = (
+                    self.strategy_share
+                    * float(advantages_t.std(unbiased=False))
+                    / (float(strategy_adv.std(unbiased=False)) + 1e-8)
+                )
+            else:
+                scale = self.strategy_coef
+            combined = advantages_t + scale * strategy_adv
+            raw_stats["strategy_scale"] = scale
             raw_stats["strategy_return_mean"] = float(strategy_returns.mean())
             raw_stats["strategy_advantage_std"] = float(strategy_adv.std(unbiased=False))
         combined = (combined - combined.mean()) / (combined.std(unbiased=False) + 1e-8)
@@ -179,6 +200,8 @@ class PPOLearner:
             upgo = upgo / (upgo.std(unbiased=False) + 1e-8)
         if SELECT_KEY in obs:
             raw_stats["selections"] = float((obs[SELECT_KEY] > 0).sum())
+        if cfg.reference_kl_coef > 0:
+            raw_stats["reference_kl_weight"] = self.reference_coef()
 
         targets = {
             "actions": actions,
@@ -204,8 +227,7 @@ class PPOLearner:
                 "auxiliary_loss",
             )
         }
-        reference_coef = cfg.reference_kl_coef
-        if reference_coef > 0:
+        if cfg.reference_kl_coef > 0:
             needed = REFERENCE_LOGP_KEY if cfg.reference_kl_heads == "all" else REFERENCE_TYPE_KEY
             if needed not in obs:
                 raise ValueError("ppo.reference_kl_coef needs rollouts collected with a reference")
@@ -353,7 +375,7 @@ class PPOLearner:
                 reference_kl = head_kl(mini[REFERENCE_LOGP_KEY], dist, actions).mean()
             else:
                 reference_kl = type_kl(mini[REFERENCE_TYPE_KEY], dist.logp["type"]).mean()
-            loss = loss + cfg.reference_kl_coef * reference_kl
+            loss = loss + self.reference_coef() * reference_kl
             terms["reference_kl"] = reference_kl
         auxiliary = self.policy.auxiliary_loss(out, mini)
         if auxiliary is not None:
