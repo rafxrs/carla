@@ -1,10 +1,16 @@
-"""Strategy-conditioned behaviour cloning from the styled heuristic teachers (`carla strategy-bc`).
+"""Behaviour cloning from teacher bots, optionally strategy-conditioned (`carla strategy-bc`).
 
-Demonstrations: in each game one teacher (`carla.agents.strategic`) plays the learner seat
-against a table drawn from all teachers and the baseline heuristic. After the game, the
-teacher's hindsight z (`carla.envs.strategy.encode_z` of its own public statistics) labels
-every one of its decisions, like AlphaStar's z extracted from each replay. With probability
-`strategy.sl_zero_prob` a game is trained without z, so the policy also plays without one.
+Demonstrations: in each game one teacher plays the learner seat against a table of three.
+Teachers and tables come from `imitation.teachers` / `imitation.tables` (weighted registry
+names: styled bots, perturbed copies such as `heuristic_city~0.2`, benchmark ports such as
+`jsettlers-fast-native`); left empty, they are `strategy.teachers` equally often against those
+teachers and the baseline heuristic. Teacher games are allocated in proportion to the weights.
+
+With `strategy.enabled`, the teacher's hindsight z (`carla.envs.strategy.encode_z` of its own
+public statistics) labels every one of its decisions, like AlphaStar's z extracted from each
+replay, and the games form the z library. With probability `strategy.sl_zero_prob` a game is
+trained without z, so the policy also plays without one. Without strategies no library is made
+and the clone simply imitates the teacher mix.
 
 Losses: action log-likelihood under the game's z (all heads, offer tokens included), the
 outcome critic on the teacher's discounted returns, the belief auxiliary loss, and, for a model
@@ -30,8 +36,9 @@ import numpy as np
 import torch
 
 from carla.agents import make_agent
+from carla.agents.registry import is_agent_name, split_perturbation
 from carla.config.loader import to_dict
-from carla.config.schema import ExperimentConfig
+from carla.config.schema import ExperimentConfig, WeightedAgent
 from carla.engine.actions import ActionType
 from carla.engine.rng import derive_seed
 from carla.envs.action_space import HEAD_NAMES
@@ -58,24 +65,80 @@ from carla.rl.train import validate_strategy
 log = logging.getLogger(__name__)
 
 
+PROCESS_BACKED = ("jsettlers-smart-adapted", "jsettlers-fast-adapted", "external")
+"""Agents running another process: too slow and stateful for demonstration workers."""
+
+
 def archetype_of(teacher: str) -> str:
-    """heuristic_city -> city; versioned bots keep their archetype (heuristic_city_v1 -> city)."""
-    return re.sub(r"_v\d+$", "", teacher.removeprefix("heuristic_"))
+    """heuristic_city -> city; versioned bots keep their archetype (heuristic_city_v1 -> city),
+    and so do perturbed copies (heuristic_city~0.2 -> city)."""
+    base, _ = split_perturbation(teacher)
+    return re.sub(r"_v\d+$", "", base.removeprefix("heuristic_"))
+
+
+def teacher_pool(config: ExperimentConfig) -> tuple[WeightedAgent, ...]:
+    """The weighted teachers of `carla strategy-bc` (default: `strategy.teachers`, equal)."""
+    if config.imitation.teachers:
+        return config.imitation.teachers
+    return tuple(WeightedAgent(name) for name in config.strategy.teachers)
+
+
+def table_pool(config: ExperimentConfig) -> tuple[WeightedAgent, ...]:
+    """The weighted opponents of demonstration games (default: teachers and the heuristic)."""
+    if config.imitation.tables:
+        return config.imitation.tables
+    names = dict.fromkeys([*config.strategy.teachers, "heuristic"])
+    return tuple(WeightedAgent(name) for name in names)
+
+
+def validate_imitation(config: ExperimentConfig) -> None:
+    for kind, pool in (("teachers", teacher_pool(config)), ("tables", table_pool(config))):
+        if not pool:
+            raise ValueError(f"imitation.{kind} is empty")
+        for agent in pool:
+            if agent.weight <= 0:
+                raise ValueError(f"imitation.{kind}: {agent.name} needs a positive weight")
+            if not is_agent_name(agent.name):
+                raise ValueError(f"imitation.{kind}: unknown agent {agent.name!r}")
+            if agent.name in PROCESS_BACKED:
+                raise ValueError(f"imitation.{kind}: {agent.name} runs in another process")
+
+
+def allocate(pool: tuple[WeightedAgent, ...], games: int) -> list[str]:
+    """`games` teacher names in proportion to the weights (largest remainder), interleaved so
+    every prefix (and every worker's share) holds about the same mix. Equal weights give the
+    round robin t0, t1, t2, t0, ..."""
+    total = sum(a.weight for a in pool)
+    quotas = [games * a.weight / total for a in pool]
+    counts = [int(q) for q in quotas]
+    by_remainder = sorted(range(len(pool)), key=lambda i: (counts[i] - quotas[i], i))
+    for i in by_remainder[: games - sum(counts)]:
+        counts[i] += 1
+    slots = [((k + 0.5) / n, i) for i, n in enumerate(counts) for k in range(n)]
+    return [pool[i].name for _, i in sorted(slots)]
+
+
+def _draw_table(pool: tuple[WeightedAgent, ...], rng: np.random.Generator) -> list[str]:
+    weights = np.asarray([a.weight for a in pool], dtype=np.float64)
+    if np.all(weights == weights[0]):  # (the stream of the unweighted tables)
+        return [pool[int(rng.integers(len(pool)))].name for _ in range(3)]
+    return [pool[int(rng.choice(len(pool), p=weights / weights.sum()))].name for _ in range(3)]
 
 
 def _play(args: tuple) -> list[dict]:
     config, jobs, width, truth = args
     torch.set_num_threads(1)
     max_cards = config.model.max_trade_cards_per_side if width > len(HEAD_NAMES) else None
-    table_pool = (*config.strategy.teachers, "heuristic")
+    tables = table_pool(config)
     games = []
     for seed, teacher in jobs:
         rng = np.random.default_rng(derive_seed(seed, "table"))
-        opponents = [make_agent(table_pool[int(rng.integers(len(table_pool)))]) for _ in range(3)]
+        opponents = [make_agent(name) for name in _draw_table(tables, rng)]
         env = CatanEnv(config.engine, config.env, opponents)
         obs, _ = env.reset(seed=seed)
         expert = make_agent(teacher)
-        expert.multi_card_offers = width > len(HEAD_NAMES)
+        if hasattr(expert, "multi_card_offers"):  # (styled bots; others offer as they do)
+            expert.multi_card_offers = width > len(HEAD_NAMES)
         expert.reset(env.game, env.learner, derive_seed(seed, "expert"))
         schedule = StrategyController(config.strategy, SELECT)
         observations, actions, rewards, selects = [], [], [], []
@@ -122,10 +185,10 @@ def collect_strategy_demonstrations(
     *,
     seed: int = 0,
     workers: int = 1,
-) -> tuple[dict, StrategyLibrary]:
-    """Teacher games (balanced over `strategy.teachers`) flattened for training, and their z
-    library."""
-    teachers = config.strategy.teachers
+) -> tuple[dict, StrategyLibrary | None]:
+    """Teacher games (allocated over `teacher_pool` by weight) flattened for training, and their
+    z library (None without `strategy.enabled`)."""
+    validate_imitation(config)
     with torch.no_grad():
         env = CatanEnv(config.engine, config.env, [make_agent("random") for _ in range(3)])
         probe, _ = env.reset(seed=0)
@@ -136,8 +199,8 @@ def collect_strategy_demonstrations(
         batch = batch_observations([probe])
         width = int(policy.eval()(batch).distribution(batch["masks"]).sample().shape[1])
     jobs = [
-        (derive_seed(seed, "strategy-demonstration", g), teachers[g % len(teachers)])
-        for g in range(games)
+        (derive_seed(seed, "strategy-demonstration", g), teacher)
+        for g, teacher in enumerate(allocate(teacher_pool(config), games))
     ]
     chunks = [jobs[i::workers] for i in range(workers) if jobs[i::workers]]
     args = [(config, chunk, width, needs_hidden_truth(policy)) for chunk in chunks]
@@ -147,9 +210,12 @@ def collect_strategy_demonstrations(
         with mp.get_context("spawn").Pool(len(args)) as pool:
             results = pool.map(_play, args)
     played = [g for chunk in results for g in chunk]
-    library = StrategyLibrary(
-        {archetype_of(t): np.stack([g["z"] for g in played if g["teacher"] == t]) for t in teachers}
-    )
+    library = None
+    if config.strategy.enabled:
+        by_archetype: dict[str, list[np.ndarray]] = {}
+        for g in played:
+            by_archetype.setdefault(archetype_of(g["teacher"]), []).append(g["z"])
+        library = StrategyLibrary({k: np.stack(v) for k, v in by_archetype.items()})
     archetypes = config.strategy.archetypes
     rng = np.random.default_rng(derive_seed(seed, "strategy-mask"))
     gamma = config.ppo.gamma
@@ -239,9 +305,10 @@ def strategy_behaviour_clone(
     data, library = collect_strategy_demonstrations(
         config, policy.cpu(), games, seed=seed, workers=workers
     )
-    library.save(output / "strategy_library.npz")
+    if library is not None:
+        library.save(output / "strategy_library.npz")
     teachers = data["teachers"]
-    for t in config.strategy.teachers:
+    for t in dict.fromkeys(teachers):
         won = [w for w, name in zip(data["won"], teachers, strict=True) if name == t]
         log.info("teacher %s: %d games, win rate %.3f", t, len(won), float(np.mean(won)))
     policy.to(device)
@@ -326,12 +393,12 @@ def strategy_behaviour_clone(
             "policy": {k: v.cpu() for k, v in policy.state_dict().items()},
             "counters": {"updates": 0, "env_steps": 0},
             "imitation": {"games": games, "decisions": total, "epochs": epochs},
-            LIBRARY_KEY: library.to_arrays(),
+            **({LIBRARY_KEY: library.to_arrays()} if library is not None else {}),
         },
         path,
     )
     log.info("saved %s", path)
-    if policy.uses_strategy:
+    if policy.uses_strategy and library is not None:
         sensitivity = conditioning_sensitivity(policy, data, library, config, device)
         (output / "conditioning.json").write_text(json.dumps(sensitivity, indent=2) + "\n")
         for name, row in sensitivity["archetypes"].items():
@@ -341,7 +408,7 @@ def strategy_behaviour_clone(
                 ", ".join(f"P({k}) {v:.3f}" for k, v in row.items()),
             )
         log.info("mean pairwise action-type KL between archetype z's: %.4f", sensitivity["mean_kl"])
-    if eval_boards and policy.uses_strategy:
+    if eval_boards and policy.uses_strategy and library is not None:
         write_profile(policy, config, library, output / "strategy_profile.csv", eval_boards)
     elif eval_boards:
         for opponent in ("random", "heuristic"):

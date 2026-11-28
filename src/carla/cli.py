@@ -59,13 +59,15 @@ def main(argv: list[str] | None = None) -> int:
 
     p = commands.add_parser(
         "strategy-bc",
-        help="strategy-conditioned behaviour cloning of the styled heuristic teachers",
+        help="behaviour cloning of teacher bots (imitation.teachers), strategy-conditioned if enabled",
     )
     p.add_argument("config", type=Path, help="experiment config (model, env, strategy)")
     p.add_argument(
         "--output", type=Path, required=True, help="directory for bc.pt and the z library"
     )
-    p.add_argument("--games", type=int, default=900, help="teacher games (balanced over styles)")
+    p.add_argument(
+        "--games", type=int, default=900, help="teacher games (allocated by teacher weight)"
+    )
     p.add_argument("--epochs", type=int, default=8)
     p.add_argument("--learning-rate", type=float, default=3e-4)
     p.add_argument("--minibatch-size", type=int, default=1024)

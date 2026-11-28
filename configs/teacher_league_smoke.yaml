@@ -1,0 +1,40 @@
+# Seconds-long end-to-end check of the teacher league (configs/experiments/teacher_league.yaml):
+# a tiny strategy net without z clones perturbed teachers and FAST, then PPO trains with the KL
+# pull against teachers, FAST, itself and snapshots:
+#   carla strategy-bc configs/teacher_league_smoke.yaml --output runs/teacher_league_smoke/bc --games 8 --epochs 1 --eval-boards 1
+#   carla train configs/teacher_league_smoke.yaml --init-from runs/teacher_league_smoke/bc/bc.pt
+extends: alphacat_smoke.yaml
+name: teacher_league_smoke
+engine:
+  max_trade_proposals_per_turn: 3
+  max_domestic_trades_per_turn: 3
+  max_trade_cards_per_side: 4
+model:
+  strategy_conditioning: false
+  strategy_selector: false
+  max_trade_cards_per_side: 4
+strategy:
+  enabled: false
+imitation:
+  teachers: &teachers
+    - {name: heuristic}
+    - {name: heuristic_city~0.2}
+    - {name: heuristic_contest~0.2}
+    - {name: jsettlers-fast-native}
+  tables: *teachers
+ppo:
+  reference_checkpoint: runs/teacher_league_smoke/bc/bc.pt
+  reference_kl_coef: 0.1
+  reference_kl_final: 0.02
+  reference_kl_anneal_steps: 128
+  reference_kl_heads: all
+opponents:
+  pool:
+    - {kind: agent, name: heuristic_expansion~0.2}
+    - {kind: agent, name: jsettlers-fast-native}
+    - {kind: self}
+    - {kind: snapshot}
+  snapshot_every: 1
+  max_snapshots: 2
+runtime:
+  output_dir: runs/teacher_league_smoke

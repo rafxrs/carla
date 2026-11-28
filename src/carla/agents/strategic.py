@@ -36,11 +36,17 @@ to an ordinary offer of other terms). It never repeats its own terms within a tu
 `max_offers` offers a turn, and does not trade with a seat close to winning.
 
 Like every agent, it reads only public information and its own cards. Decisions are
-deterministic.
+deterministic given the game seed.
+
+Perturbed copies (`heuristic_city~0.2` in the registry) draw new style parameters around their
+style's at every `reset` (`perturb_style`), so one name covers a family of nearby players: the
+same plan structure with different resource tastes, goal values, rival racing and caution.
 """
 
+import math
+import random
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from carla.agents.base import Agent
 from carla.engine.actions import ROAD_AT, Action, ActionType, TradeOffer
@@ -140,6 +146,32 @@ STYLES = {
         caution=1.0,
     ),
 }
+
+
+def perturb_style(style: Style, scale: float, rng: random.Random) -> Style:
+    """A nearby style: resource weights and goal values scaled by exp(N(0, scale)) each,
+    knight eagerness, rival racing and trade caution shifted by N(0, scale) and kept in [0, 1].
+    Whether the style races for longest road stays, so the plan's character is kept."""
+    if scale <= 0:
+        return style
+
+    def scaled(x: float) -> float:
+        return x * math.exp(rng.gauss(0.0, scale))
+
+    def shifted(x: float) -> float:
+        return min(1.0, max(0.0, x + rng.gauss(0.0, scale)))
+
+    return replace(
+        style,
+        name=f"{style.name}~{scale:g}",
+        resource_weights=tuple(scaled(w) for w in style.resource_weights),
+        goal_values={goal: scaled(v) for goal, v in style.goal_values.items()},
+        knight_eagerness=shifted(style.knight_eagerness),
+        contest=shifted(style.contest),
+        caution=shifted(style.caution),
+    )
+
+
 ROADS_AHEAD = 4
 """Roads ahead the site planner looks (for the bot and for its rivals)."""
 LOST_RACE = 0.4
@@ -238,10 +270,15 @@ def _production(s: GameState, seat: int) -> list[float]:
 class StrategicHeuristic(Agent):
     """A heuristic bot with a coherent, style-specific plan (see the module docstring)."""
 
+    perturbable = True
+    """The registry may build perturbed copies (`<name>~<scale>`)."""
+
     def __init__(self, style: str) -> None:
         if style not in STYLES:
             raise ValueError(f"unknown heuristic style {style!r}; known: {sorted(STYLES)}")
-        self.style = STYLES[style]
+        self.base_style = self.style = STYLES[style]
+        self.perturbation = 0.0
+        """Relative spread of the style drawn at every reset (0: play the style itself)."""
         self.name = f"heuristic_{style}"
         self.goal: str | None = None
         self.goal_changes = 0
@@ -259,6 +296,9 @@ class StrategicHeuristic(Agent):
         self.road_target = None
         self.goal = None
         self.goal_changes = 0
+        self.style = perturb_style(
+            self.base_style, self.perturbation, random.Random(f"{seed}:style:{seat}")
+        )
 
     # ------------------------------------------------------------------ valuation
 

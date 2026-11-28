@@ -254,6 +254,27 @@ class StrategyConfig:
 
 
 @dataclass(frozen=True)
+class WeightedAgent:
+    name: str
+    """Registry agent name (`carla.agents.make_agent`): bots, perturbed bots (`heuristic_city~0.2`),
+    benchmark ports (`jsettlers-fast-native`) or checkpoints (`ppo:<path>`)."""
+    weight: float = 1.0
+
+
+@dataclass(frozen=True)
+class ImitationConfig:
+    """Which agents `carla strategy-bc` imitates and who sits at their tables.
+
+    Empty lists keep the strategy defaults: every `strategy.teachers` bot equally often, at
+    tables drawn from those teachers and the baseline heuristic. Each demonstration game draws
+    one teacher by weight for the learner seat and one table agent by weight per opponent seat.
+    """
+
+    teachers: tuple[WeightedAgent, ...] = ()
+    tables: tuple[WeightedAgent, ...] = ()
+
+
+@dataclass(frozen=True)
 class LeagueConfig:
     """AlphaStar-style league (`carla league`); see `carla.rl.league`."""
 
@@ -325,4 +346,5 @@ class ExperimentConfig:
     eval: EvalConfig = field(default_factory=EvalConfig)
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
+    imitation: ImitationConfig = field(default_factory=ImitationConfig)
     league: LeagueConfig = field(default_factory=LeagueConfig)

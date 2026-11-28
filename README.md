@@ -9,10 +9,10 @@ CARLA is a four-player Settlers of Catan reinforcement-learning project built on
 | `engine/` | engine     | Base rules, maritime trade, and domestic proposals, invitations, counteroffers, confirmation, configurable limits, snapshots, deterministic replay, and logs. Larger offers are validated when submitted. |
 | `config/` | shared     | Typed dataclasses, YAML `extends`, dotted overrides, strict validation.                                                                                                                                                                                                                                 |
 | `envs/`   | RL         | Factored action heads and masks, canonical multi-card offer tokens, public trade context, rewards and potential-based shaping (own VP, VP margin, production), self-play env, Gymnasium env with opponent seats the caller can play (`ExternalAgent`). |
-| `agents/` | eval/bots  | Random and heuristic bots, including domestic proposals and counteroffers when enabled; city, expansion and development-card teachers with coherent plans and card reservation (`heuristic_city`, `heuristic_expansion`, `heuristic_devcard`). Trained checkpoints play as `ppo:<path>[@variant]` (greedy) or `ppo-sampled:<path>` agents in tournaments and the GUI. |
+| `agents/` | eval/bots  | Random and heuristic bots, including domestic proposals and counteroffers when enabled; city, expansion, development-card and contested-site teachers with coherent plans and card reservation (`heuristic_city`, `heuristic_expansion`, `heuristic_devcard`, `heuristic_contest`), one bot per `Style`, and perturbed copies that draw nearby styles every game (`heuristic_city~0.2`). Benchmark ports (Catanatron, JSettlers SMART/FAST). Trained checkpoints play as `ppo:<path>[@variant]` (greedy) or `ppo-sampled:<path>` agents in tournaments and the GUI. |
 | `eval/`   | eval/bots  | Seeded tournaments with seat rotation and Wilson CIs, multi-process. Trade metrics, experiment CSV summaries, and learning/diagnostic plots. Behaviour profiles (what each agent builds) and robustness matrices (one agent against several tables, worst-case win rate). |
 | `models/` | models     | MLP and board GNN policies, masked action heads, set attention, a GRU belief over opponents' hidden cards, and an optional GRU decoder for multi-card domestic offers. The strategy network: board GNN, seat transformer, LSTM core, z-conditioned pointer heads, a strategy selector and a privileged training critic. |
-| `rl/`     | RL         | Synchronous MLP/GNN PPO with batched CPU rollout workers, resumable CSV logging/checkpoints, fixed-bot validation, gamma/lambda sweeps, and checkpoint tournaments. Behaviour cloning of the heuristic bot as a warm start, a KL pull toward a reference policy, gradient accumulation, and league opponents (current policy, snapshots, checkpoints, bots). Sequence BPTT, UPGO, strategy pseudo-rewards with their own critic, strategy-conditioned behaviour cloning, and an AlphaStar-style league (main agents, main exploiters, league exploiters, PFSP over four-player tables). The semi-asynchronous worker remains a TODO. |
+| `rl/`     | RL         | Synchronous MLP/GNN PPO with batched CPU rollout workers, resumable CSV logging/checkpoints, fixed-bot validation, gamma/lambda sweeps, and checkpoint tournaments. Behaviour cloning of the heuristic bot as a warm start, a KL pull toward a reference policy, gradient accumulation, and league opponents (current policy, snapshots, checkpoints, bots). Sequence BPTT, UPGO, strategy pseudo-rewards with their own critic, strategy-conditioned behaviour cloning (or cloning of a weighted teacher mix, `imitation.*`), and an AlphaStar-style league (main agents, main exploiters, league exploiters, PFSP over four-player tables). The semi-asynchronous worker remains a TODO. |
 | `gui/`    | GUI        | Arcade play, watch, and replay modes. Click resource cards to build a trade, then send it to the bank or the other players; offers, answers and counteroffers show their cards. Player trading is on unless `--no-trading`. |
 
 The domestic trade protocol, defaults, and extension points are documented in
@@ -23,7 +23,10 @@ For Gymnasium clients that check decoder action shapes, use `TradeActionWrapper`
 Training metrics, periodic validation, gamma/lambda/rollout sweeps, and analysis commands are
 documented in [docs/experiments.md](docs/experiments.md). The AlphaStar-inspired paradigm
 (strategy statistic, teachers, selection, league, exploiters) is documented in
-[docs/alphacat.md](docs/alphacat.md).
+[docs/alphacat.md](docs/alphacat.md). Its z-free variant, the teacher league (cloning a weighted
+mix of styled, perturbed and benchmark teachers, then PPO with a KL pull against those
+teachers, FAST and the policy itself), is documented in
+[docs/teacher_league.md](docs/teacher_league.md).
 
 ## Setup
 
@@ -69,6 +72,8 @@ carla league-report runs/alphacat/league/<run>
 carla robustness ppo-sampled:<checkpoint>@select --boards 25 --workers 11
 carla profile heuristic_city heuristic_expansion heuristic_devcard heuristic --games 50
 python scripts/alphacat_pipeline.py                     # BC, league and final evaluation, resumable
+carla strategy-bc configs/experiments/teacher_league.yaml --output runs/teacher_league/bc --games 2000 --epochs 16 --workers 11
+carla train configs/experiments/teacher_league.yaml --init-from runs/teacher_league/bc/bc.pt   # teacher league
 python scripts/benchmark_engine.py
 sbatch --array=0-2 scripts/slurm/train.sbatch configs/experiments/ppo_mlp_baseline.yaml
 ```

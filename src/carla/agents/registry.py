@@ -1,17 +1,13 @@
 """Agents by name, so configs and worker processes can build them (`make_agent("heuristic")`)."""
 
+import functools
 from collections.abc import Callable
 
 from carla.agents.api import AgentSpec
 from carla.agents.base import Agent
 from carla.agents.heuristic import HeuristicAgent
 from carla.agents.random_agent import RandomAgent
-from carla.agents.strategic import (
-    CityHeuristic,
-    ContestHeuristic,
-    DevCardHeuristic,
-    ExpansionHeuristic,
-)
+from carla.agents.strategic import STYLES, StrategicHeuristic
 from carla.agents.strategic_v1 import CityHeuristicV1, DevCardHeuristicV1, ExpansionHeuristicV1
 
 BENCHMARKS = (
@@ -31,10 +27,8 @@ AGENTS: dict[str, Callable[[], Agent]] = {
     "random": RandomAgent,
     "random_flat": lambda: RandomAgent(by_type=False),
     "heuristic": HeuristicAgent,
-    "heuristic_city": CityHeuristic,
-    "heuristic_expansion": ExpansionHeuristic,
-    "heuristic_devcard": DevCardHeuristic,
-    "heuristic_contest": ContestHeuristic,
+    # Every style of `carla.agents.strategic.STYLES` is a bot: adding a style adds a bot.
+    **{f"heuristic_{style}": functools.partial(StrategicHeuristic, style) for style in STYLES},
     "heuristic_city_v1": CityHeuristicV1,
     "heuristic_expansion_v1": ExpansionHeuristicV1,
     "heuristic_devcard_v1": DevCardHeuristicV1,
@@ -68,6 +62,13 @@ def split_perturbation(name: str) -> tuple[str, float]:
     return base, value
 
 
+def perturbable(name: str) -> bool:
+    """Whether the registry bot `name` has style parameters `<name>~<scale>` can perturb."""
+    factory = AGENTS.get(name)
+    target = factory.func if isinstance(factory, functools.partial) else factory
+    return bool(getattr(target, "perturbable", False))
+
+
 def is_agent_name(name: str) -> bool:
     if name.startswith(("ppo:", SAMPLED_PREFIX)):
         return len(name.removeprefix(SAMPLED_PREFIX).removeprefix("ppo:")) > 0
@@ -76,7 +77,7 @@ def is_agent_name(name: str) -> bool:
     except ValueError:
         return False
     if scale:
-        return base in AGENTS and getattr(AGENTS[base], "perturbable", False)
+        return perturbable(base)
     return name in AGENTS or name in BENCHMARKS
 
 
@@ -127,7 +128,7 @@ def make_agent(name: str | AgentSpec) -> Agent:
         factory = AGENTS[base]
     except KeyError:
         raise ValueError(f"unknown agent {name!r}; known: {sorted(AGENTS)}") from None
-    if scale and not getattr(factory, "perturbable", False):
+    if scale and not perturbable(base):
         raise ValueError(f"agent {base!r} has no style parameters to perturb")
     agent = factory(**parameters)
     if scale:

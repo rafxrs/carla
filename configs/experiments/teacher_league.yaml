@@ -1,0 +1,58 @@
+# Teacher league (docs/teacher_league.md, run B): AlphaStar's anti-forgetting recipe without a
+# strategy statistic. The strategy network (LSTM core) clones a mix of teachers: the baseline
+# heuristic, every styled bot, perturbed copies of them and the JSettlers FAST port. PPO then
+# trains with a KL pull toward that clone over every head, annealed from 0.1 to 0.02, against
+# an opponent pool of the same teachers, FAST, the current policy and its snapshots. No z, no
+# selector, no strategy pseudo-reward: the policy plans in its LSTM, the clone keeps the
+# teachers' behaviours from being forgotten, and the varied tables keep it from overfitting
+# to one bot.
+#   carla strategy-bc configs/experiments/teacher_league.yaml --output runs/teacher_league/bc --games 2000 --epochs 16 --workers 11
+#   carla train configs/experiments/teacher_league.yaml --init-from runs/teacher_league/bc/bc.pt
+# Teachers, tables and opponents are registry names: add a bot, a perturbed copy
+# (`<bot>~<scale>`) or a benchmark port by adding a line.
+extends: alphacat.yaml
+name: teacher_league
+model:
+  strategy_conditioning: false
+  strategy_selector: false
+strategy:
+  enabled: false
+imitation:
+  teachers: &teachers
+    - {name: heuristic, weight: 1.0}
+    - {name: heuristic_city, weight: 0.5}
+    - {name: heuristic_city~0.2, weight: 1.0}
+    - {name: heuristic_expansion, weight: 0.5}
+    - {name: heuristic_expansion~0.2, weight: 1.0}
+    - {name: heuristic_devcard, weight: 0.5}
+    - {name: heuristic_devcard~0.2, weight: 1.0}
+    - {name: heuristic_contest, weight: 0.5}
+    - {name: heuristic_contest~0.2, weight: 1.0}
+    - {name: jsettlers-fast-native, weight: 2.0}
+  tables: *teachers
+ppo:
+  reference_checkpoint: runs/teacher_league/bc/bc.pt
+  reference_kl_coef: 0.1
+  reference_kl_final: 0.02
+  reference_kl_anneal_steps: 5000000
+  reference_kl_heads: all
+opponents:
+  # Seat shares: teachers 45%, FAST 30% (as in full_trade_league_fast), self 15%, snapshots 10%.
+  pool:
+    - {kind: heuristic, weight: 0.05}
+    - {kind: agent, name: heuristic_city~0.2, weight: 0.1}
+    - {kind: agent, name: heuristic_expansion~0.2, weight: 0.1}
+    - {kind: agent, name: heuristic_devcard~0.2, weight: 0.1}
+    - {kind: agent, name: heuristic_contest~0.2, weight: 0.1}
+    - {kind: agent, name: jsettlers-fast-native, weight: 0.3}
+    - {kind: self, weight: 0.15}
+    - {kind: snapshot, weight: 0.1}
+  snapshot_every: 25
+  max_snapshots: 10
+eval:
+  opponents:
+    - heuristic
+    - jsettlers-fast-native
+    - "heuristic_city,heuristic_expansion,heuristic_devcard"
+runtime:
+  output_dir: runs/teacher_league
