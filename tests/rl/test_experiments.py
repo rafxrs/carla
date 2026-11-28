@@ -81,6 +81,9 @@ def test_evaluation_preserves_weights_rng_modes_and_board_pairing(deterministic,
         policy, cfg, boards=2, seed=20000, opponent="random", deterministic=deterministic
     )
     assert first.records == second.records
+    if deterministic:
+        split = evaluate_policy(policy, cfg, boards=1, seed=20000, opponent="random", first_board=1)
+        assert split.records == [r for r in first.records if r["board"] == 1]
     for board in range(2):
         records = [r for r in first.records if r["board"] == board]
         assert {r["seat"] for r in records} == set(range(4))

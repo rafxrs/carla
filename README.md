@@ -27,7 +27,9 @@ documented in [docs/experiments.md](docs/experiments.md).
 
 Benchmark opponents (Catanatron and JSettlers bots, as native ports and wrapped originals) are
 documented in [the benchmark guide](docs/benchmarks/README.md); [how the agents play](docs/agents.md)
-summarises every bot's decision loop.
+summarises every bot's decision loop. **To benchmark a trained checkpoint**, follow
+[Benchmarking a trained model](docs/benchmarks/README.md#benchmarking-a-trained-model):
+`python scripts/benchmark_policy.py runs/<run>/latest.pt --boards 160 --seed 20000`.
 
 Python 3.11+. With [uv](https://docs.astral.sh/uv/) (recommended):
 
@@ -56,6 +58,7 @@ carla train configs/experiments/ppo_mlp_baseline.yaml
 carla train configs/experiments/ppo_mlp_trade_decoder.yaml  # multi-card offers; see docs/trade_decoder.md
 carla train configs/experiments/ppo_mlp_baseline.yaml --resume runs/<run>/latest.pt ppo.total_env_steps=200000
 carla evaluate runs/<run>/latest.pt --opponent heuristic --boards 50 --seed 10000
+python scripts/benchmark_policy.py runs/<run>/latest.pt --boards 160 --seed 20000   # full benchmark suite
 carla policy-tournament runs/<run-a>/latest.pt runs/<run-b>/latest.pt heuristic random --boards 50 --seed 20000 --csv outputs/policy-tournament.csv
 carla gui --play                   # needs the gui extra; play against 3 bots with trading on
 carla gui --play --no-trading                     # bank and port trades only

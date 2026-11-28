@@ -32,7 +32,12 @@ VARIANTS = {
 class NoPlayerTrades:
     """Wraps an agent so it never proposes, accepts or counters a trade with a player (bank and
     port trades stay). Separates what the agent gains by trading from what the bots' trades among
-    themselves change."""
+    themselves change.
+
+    Only for agents that choose from the `legal` list they are given (the heuristic and other
+    rule-based bots). A PPO policy decodes from the game's own masks, so it would still propose;
+    that raises instead of silently trading. For a policy, compare checkpoints trained with
+    and without `engine.allow_domestic_trade`."""
 
     def __init__(self, agent):
         self.agent, self.name = agent, f"{agent.name}-no-player-trades"
@@ -46,7 +51,14 @@ class NoPlayerTrades:
 
         if game.state.phase == Phase.TRADE_RESPONSE:
             return next(a for a in legal if a.type == T.REJECT_TRADE)
-        return self.agent.act(game, seat, [a for a in legal if a.type != T.PROPOSE_TRADE])
+        opening = (T.PROPOSE_TRADE, T.INVITE_TRADE)
+        action = self.agent.act(game, seat, [a for a in legal if a.type not in opening])
+        if action.type in opening:
+            raise ValueError(
+                f"{self.agent.name} ignores the legal list it is given, so --agent-trades off "
+                "cannot stop it trading; compare checkpoints trained without trading instead"
+            )
+        return action
 
 
 def play(job):
@@ -74,6 +86,8 @@ def play(job):
         while not game.is_over:
             p = game.decision_player
             action = agents[p].act(game, p, game.legal_actions())
+            if action.type == T.INVITE_TRADE and p == seat:
+                c["invitations"] += 1
             if action.type == T.PROPOSE_TRADE and p == seat:
                 responding = game.state.phase == Phase.TRADE_RESPONSE
                 c["counteroffers" if responding else "proposals"] += 1

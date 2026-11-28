@@ -40,11 +40,16 @@ def evaluate_policy(
     boards: int = 10,
     seed: int = 10_000,
     deterministic: bool = True,
+    first_board: int = 0,
 ) -> PolicyEvaluation:
-    """Each held-out board is played in all four seats; RNG and module modes are restored."""
+    """Each held-out board is played in all four seats; RNG and module modes are restored.
+
+    Boards `first_board .. first_board + boards - 1` are played, so a long evaluation can be
+    split across processes (`scripts/benchmark_policy.py`). Greedy results do not depend on
+    the split; sampled ones do, because the action RNG runs through the boards in order."""
     from carla.agents.registry import is_agent_name
 
-    if not is_agent_name(opponent) or boards <= 0:
+    if not is_agent_name(opponent) or boards <= 0 or first_board < 0:
         raise ValueError("evaluation needs a registered opponent agent and positive boards")
     if config.model.encoder not in ("mlp", "gnn"):
         raise ValueError("this evaluator supports MLP/GNN policies only")
@@ -54,7 +59,7 @@ def evaluate_policy(
     try:
         policy.eval()
         with isolated_rng(seed):
-            for board in range(boards):
+            for board in range(first_board, first_board + boards):
                 game_seed = derive_seed(seed, "evaluation-board", board)
                 for seat in range(4):
                     env = CatanEnv(

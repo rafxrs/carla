@@ -19,6 +19,101 @@ $env:PYTHONHASHSEED = "0"                   # Catanatron is only reproducible wi
 Ports need neither Java nor Catanatron. Wrappers need Git, uv and a JDK. Rebuild the adapter
 after editing `adapters/jsettlers/` with `python scripts/setup_benchmarks.py --skip-catanatron`.
 
+## Benchmarking a trained model
+
+**Start here if you have a checkpoint and want its benchmark numbers.** Steps 1 and 2 run on
+the ports, so they need neither Java nor Catanatron.
+
+### 1. Run the suite
+
+```powershell
+uv sync --extra cpu --extra dev                     # or --extra cu130; torch is needed
+python scripts/benchmark_policy.py runs/<run>/latest.pt --boards 160 --seed 20000
+```
+
+[`scripts/benchmark_policy.py`](../../scripts/benchmark_policy.py) plays the policy in one
+seat against three copies of each opponent. Every board is played with the policy in all four
+seats, under the rules the checkpoint was trained with (domestic trading on or off). It runs
+in parallel and journals every game, so rerunning the same command resumes an interrupted run.
+Results go to `runs/<run>/benchmark-seed20000/`: `summary.md` (the table to report),
+`summary.json`, `games.jsonl` (one row per game) and `manifest.json` (checkpoint hash and
+source archive). At 160 boards expect roughly 1 hour on 16 cores for a checkpoint without
+trading, and roughly 2 hours with trading, which adds two opponents (estimated from the
+per-game times of these bots; SMART and AB2 dominate). Use `--boards 40` while
+iterating.
+
+| Opponent | Why it is in the suite | Heuristic, trading off | Heuristic, trading on |
+| --- | --- | ---: | ---: |
+| `heuristic` | Sanity reference: a trained policy should beat CARLA's own rule bot. | 0.25 (by symmetry) | 0.25 (by symmetry) |
+| `jsettlers-fast-native` | **Main benchmark.** JSettlers' FAST robot, the open-source community's standard opponent. The port matches the original decision by decision and in strength. | 0.252 | 0.259 |
+| `jsettlers-smart-native` | **Main benchmark.** JSettlers' stronger SMART robot (win-time projection). | 0.206 | 0.300 |
+| `native-f-upstream` | A second, independent family of bots (Catanatron's value function), so a win is not tied to one bot's habits. Catanatron never trades. | 0.330 | |
+| `native-ab2-upstream` | Catanatron's depth-2 alpha-beta search, its strongest published bot. | 0.290 | |
+| `jsettlers-fast-guarded` | Trading checkpoints only. FAST with a trade guard, harder to farm for trades (see [below](#the-guarded-variant)). | | 0.266 |
+| `jsettlers-smart-guarded` | Trading checkpoints only. SMART with the trade guard. | | 0.261 |
+
+The heuristic columns come from 640 games each (160 boards in all four seats). The trading-on
+JSettlers figures are those with counteroffers judged, as the registry ports do. 0.25 is parity
+in a four-player game. Catanatron with trading on was not measured. Its bots never trade, so a
+trading checkpoint plays it under trading rules with three partners that always decline.
+
+### 2. For a trading checkpoint, check where the edge comes from
+
+JSettlers' trading is easy to exploit (see [Trading against JSettlers](#trading-against-jsettlers)):
+the CARLA heuristic gains about 14 points against SMART from its own trades alone. A trained
+policy can learn the same trick, so before calling it stronger:
+
+- **Compare plain and guarded.** `summary.md` reports the trade-farming gap: the win rate
+  against the plain port minus the rate against the guarded one, paired by board and seat. A
+  large positive gap means the policy farms trades. A real improvement holds against both.
+- **Train the same model with trading off** (`engine.allow_domestic_trade=false`, everything
+  else unchanged) and benchmark it with the same `--seed` and `--boards`. The difference
+  between the two checkpoints against `jsettlers-*-native` is what trading is worth to this
+  model.
+- **Look at the trades themselves:**
+
+  ```powershell
+  python scripts/jsettlers_trade_diagnostics.py --agent ppo:runs/<run>/latest.pt `
+      --strategy smart --boards 20 --variants consider guarded
+  ```
+
+  This gives per-game proposals, acceptances, counteroffers and completed trades. Compare them
+  with the heuristic's rows in [Why it is exploitable](#why-it-is-exploitable).
+  (`--agent-trades off` only works for rule-based agents; a policy decodes from the game's own
+  masks, so the script refuses. Use the trading-off checkpoint instead.)
+
+### 3. Optional: check against the original programs
+
+These are slower and external to CARLA's referee. They confirm that a result is not an
+artefact of the ports or of CARLA's rules.
+
+```powershell
+python scripts/run_jsettlers_benchmark.py --agent ppo:runs/<run>/latest.pt --games 10       # real JSettlers server, trading off
+python scripts/run_catanatron_benchmark.py --agent ppo:runs/<run>/latest.pt --opponents ab2 --boards 25
+```
+
+The first needs the Java setup above, and the second needs Catanatron.
+
+### 4. Report
+
+Give, for each opponent: win rate with its 95% interval and the number of games; the rules
+(CARLA referee, trading on or off); the test seed and board count; and the checkpoint
+(`manifest.json` has its hash). For trading checkpoints, also give the trade-farming gaps, and
+label guarded results as CARLA variants, not JSettlers. When comparing two models, use the same
+`--seed` and `--boards` so their games are paired.
+
+### Rules that keep the numbers honest
+
+| Rule | Why |
+| --- | --- |
+| Use test boards (`--seed 20000`), never the validation seed used during training (`eval.seed`, 10000 by default). | Checkpoints are selected on validation boards, so scores there are optimistic. The script refuses the validation seed. |
+| Use at least 160 boards (640 games) for reported numbers. | Four-player results are noisy. While these benchmarks were built, runs of 32 to 100 games were off by up to 18 points from the 640-game result. |
+| Play every board in all four seats; the script does this. | Seat order matters in Catan. Rotating seats removes it and pairs games across models. |
+| Play greedily (the default). | Sampled play adds noise, and its results depend on how the work is split. |
+| With trading, use the registry ports (`jsettlers-*-native`, `-guarded`). Never use the Java wrappers' default or `compatibility="java-adapter"` without `counteroffers="consider"`. | Those confirm counteroffers unexamined, which inflated the heuristic from about 0.26 to 0.30 up to 0.40. |
+| Benchmark against the ports, not the wrappers. | The wrappers are slow, run out of process, and exist only to validate the ports. |
+| Fix `PYTHONHASHSEED`; the scripts do it themselves. | Catanatron code iterates sets of strings, so it is only reproducible with fixed string hashing. |
+
 ## Agents
 
 | Registry name | What it is | Use |
@@ -66,7 +161,8 @@ JSettlers and PPO seats, with domestic trading off.
   `path` (see `configs/experiments/ppo_vs_ports.yaml`). They must run in process, because
   rollout workers are pickled, so the Java wrappers are refused.
 - **Validation and evaluation:** `eval.opponents` and `carla evaluate --opponent` accept any
-  registry name.
+  registry name. For the full reported benchmark, use `scripts/benchmark_policy.py` (see
+  [Benchmarking a trained model](#benchmarking-a-trained-model)).
 - **Foreign referees:** checkpoints accept `max_turns`, `board_seed` and `catanatron_rules` as
   recorded overrides. Checkpoints trained with domestic trading need
   `--allow-trading-override` on Catanatron's engine.
