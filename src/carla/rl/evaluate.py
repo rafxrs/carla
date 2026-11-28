@@ -7,7 +7,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from carla.agents import STYLED_BOTS, make_agent
+from carla.agents import make_agent
+from carla.agents.registry import is_agent_name
 from carla.config.loader import from_dict
 from carla.config.schema import ExperimentConfig
 from carla.engine.rng import derive_seed
@@ -19,8 +20,6 @@ from carla.rl.acting import decide
 from carla.rl.checkpoint import isolated_rng
 from carla.rl.metrics import EVALUATION_FIELDS
 from carla.utils.logging import CsvJournal
-
-EVAL_BOTS = ("random", "heuristic", *STYLED_BOTS)
 
 
 @dataclass(frozen=True)
@@ -36,12 +35,14 @@ class PolicyEvaluation:
 
 
 def opponent_table(opponent: str) -> list[str]:
-    """Three bot names: one name for every seat, or a comma-separated table of three."""
+    """Three registry agent names: one for every seat, or a comma-separated table of three."""
     names = [part.strip() for part in opponent.split(",") if part.strip()]
     if len(names) == 1:
         names = names * 3
-    if len(names) != 3 or any(name not in EVAL_BOTS for name in names):
-        raise ValueError(f"evaluation opponents must be one or three of {EVAL_BOTS}")
+    if len(names) != 3 or not all(is_agent_name(name) for name in names):
+        raise ValueError(
+            f"evaluation opponents must be one or three registry agent names: {opponent!r}"
+        )
     return names
 
 
@@ -66,9 +67,9 @@ def evaluate_policy(
 ) -> PolicyEvaluation:
     """Each held-out board is played in all four seats; RNG and module modes are restored.
 
-    `opponent` names a bot or a comma-separated table of three. A strategy-conditioned policy
-    plays `strategy` ("select", "none" or an archetype; default: select if it has a selector,
-    else none); archetypes need the z `library`.
+    `opponent` names a registry agent or a comma-separated table of three. A strategy-
+    conditioned policy plays `strategy` ("select", "none" or an archetype; default: select if
+    it has a selector, else none); archetypes need the z `library`.
     """
     table = opponent_table(opponent)
     if boards <= 0:

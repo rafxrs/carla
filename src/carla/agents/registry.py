@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from carla.agents.api import AgentSpec
 from carla.agents.base import Agent
 from carla.agents.heuristic import HeuristicAgent
 from carla.agents.random_agent import RandomAgent
@@ -12,6 +13,19 @@ from carla.agents.strategic import (
     ExpansionHeuristic,
 )
 from carla.agents.strategic_v1 import CityHeuristicV1, DevCardHeuristicV1, ExpansionHeuristicV1
+
+BENCHMARKS = (
+    "catanatron-f",
+    "catanatron-ab2",
+    "native-f",
+    "native-ab2",
+    "native-f-upstream",
+    "native-ab2-upstream",
+    "jsettlers-smart-adapted",
+    "jsettlers-fast-adapted",
+    "jsettlers-smart-native",
+    "jsettlers-fast-native",
+)
 
 AGENTS: dict[str, Callable[[], Agent]] = {
     "random": RandomAgent,
@@ -33,32 +47,90 @@ STYLED_BOTS = (*TEACHERS, "heuristic_contest", *V1_TEACHERS)
 """Every styled bot; heuristic_contest races rivals to sites (an opponent, not a teacher)."""
 """Trained checkpoints are agents too: "ppo:<checkpoint path>" (see `policy_agent`)."""
 
-
 SAMPLED_PREFIX = "ppo-sampled:"
 """Like "ppo:", but the policy samples its actions instead of playing greedily."""
+PERTURB_SEPARATOR = "~"
+"""`<bot>~<scale>` is a perturbed copy of a bot: each game draws new style parameters around
+the bot's own with relative spread `scale` (see `carla.agents.strategic.perturb_style`)."""
+
+
+def split_perturbation(name: str) -> tuple[str, float]:
+    """("bot", scale) of "bot~scale" (scale 0.0 without the suffix)."""
+    base, sep, scale = name.partition(PERTURB_SEPARATOR)
+    if not sep:
+        return name, 0.0
+    try:
+        value = float(scale)
+    except ValueError:
+        raise ValueError(f"bad perturbation scale in agent name {name!r}") from None
+    if not 0.0 < value <= 1.0:
+        raise ValueError(f"perturbation scale must be in (0, 1]: {name!r}")
+    return base, value
 
 
 def is_agent_name(name: str) -> bool:
-    return (
-        name in AGENTS
-        or (name.startswith("ppo:") and len(name) > 4)
-        or (name.startswith(SAMPLED_PREFIX) and len(name) > len(SAMPLED_PREFIX))
-    )
+    if name.startswith(("ppo:", SAMPLED_PREFIX)):
+        return len(name.removeprefix(SAMPLED_PREFIX).removeprefix("ppo:")) > 0
+    try:
+        base, scale = split_perturbation(name)
+    except ValueError:
+        return False
+    if scale:
+        return base in AGENTS and getattr(AGENTS[base], "perturbable", False)
+    return name in AGENTS or name in BENCHMARKS
 
 
-def make_agent(name: str) -> Agent:
+def make_agent(name: str | AgentSpec) -> Agent:
+    parameters = {}
+    if isinstance(name, AgentSpec):
+        parameters = name.parameters
+        name = name.implementation
+    if name == "external":
+        from carla.agents.external import ExternalAgent
+
+        return ExternalAgent(**parameters)
+    if name in BENCHMARKS:
+        if name.startswith("jsettlers-"):
+            if name.endswith("-native"):
+                from carla.agents.jsettlers_native.agent import NativeJSettlersAgent
+
+                agent = NativeJSettlersAgent(
+                    strategy="fast" if "fast" in name else "smart", **parameters
+                )
+            else:
+                from carla.agents.jsettlers import JSettlersAgent
+
+                agent = JSettlersAgent(strategy="fast" if "fast" in name else "smart", **parameters)
+        elif name.startswith("native-"):
+            from carla.agents.catanatron.native import NativeCatanatronAgent
+
+            upstream = name.endswith("-upstream")
+            if upstream:
+                parameters = {"chance": "upstream", **parameters}
+            agent = NativeCatanatronAgent(depth=2 if "ab2" in name else 1, **parameters)
+        else:
+            from carla.agents.catanatron.agent import CatanatronAgent
+
+            agent = CatanatronAgent(algorithm="AB" if name.endswith("ab2") else "F", **parameters)
+        agent.name = name
+        return agent
     if name.startswith(("ppo:", SAMPLED_PREFIX)):
         from carla.agents.policy_agent import PolicyAgent  # Imports torch; bots stay light.
 
         sampled = name.startswith(SAMPLED_PREFIX)
         path = name.removeprefix(SAMPLED_PREFIX if sampled else "ppo:")
-        agent = PolicyAgent(path, deterministic=not sampled)
+        agent = PolicyAgent(path, deterministic=not sampled, **parameters)
         agent.name = name
         return agent
+    base, scale = split_perturbation(name)
     try:
-        factory = AGENTS[name]
+        factory = AGENTS[base]
     except KeyError:
         raise ValueError(f"unknown agent {name!r}; known: {sorted(AGENTS)}") from None
-    agent = factory()
+    if scale and not getattr(factory, "perturbable", False):
+        raise ValueError(f"agent {base!r} has no style parameters to perturb")
+    agent = factory(**parameters)
+    if scale:
+        agent.perturbation = scale
     agent.name = name
     return agent

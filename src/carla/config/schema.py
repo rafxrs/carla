@@ -142,12 +142,16 @@ class OpponentSpec:
         "heuristic_expansion_v1",
         "heuristic_devcard_v1",
         "checkpoint",
+        "agent",
     ]
+    """A bot kind names the registry agent directly (kept for existing configs); "agent" takes
+    any registry name in `name`, perturbed bots (`heuristic_city~0.2`) and benchmarks included."""
     weight: float = 1.0
     path: str | None = None
     """Checkpoint file for kind == "checkpoint"."""
     name: str | None = None
-    """Label of a "checkpoint" opponent in the episode journal (default: the file stem)."""
+    """Registry name for kind == "agent" (e.g. "jsettlers-smart-native"); for a "checkpoint"
+    league opponent, its label in the episode journal (default: the file stem)."""
 
 
 @dataclass(frozen=True)

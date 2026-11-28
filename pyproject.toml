@@ -26,6 +26,7 @@ dependencies = [
 cpu = ["torch>=2.7"]
 cu130 = ["torch>=2.7"]
 gui = ["arcade>=3.0"]
+benchmarks = ["catanatron @ git+https://github.com/bcollazo/catanatron.git@ecf931181b9a65bb4116a2153fb78c16f1438e00"]
 dev = [
   "pytest>=8.0",
   "pytest-xdist>=3.5",
@@ -36,6 +37,9 @@ dev = [
 
 [project.scripts]
 carla = "carla.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # the `benchmarks` extra pins Catanatron to a git commit
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/carla"]
@@ -62,10 +66,12 @@ explicit = true
 
 # ---------------------------------------------------------------- tooling
 [tool.black]
+extend-exclude = 'src/carla/agents/catanatron/vendor/'
 line-length = 100
 target-version = ["py311"]
 
 [tool.ruff]
+extend-exclude = ["src/carla/agents/catanatron/vendor"]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]

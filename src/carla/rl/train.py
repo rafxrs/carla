@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from carla.agents import STYLED_BOTS, make_agent
+from carla.agents import make_agent
 from carla.config import save_config, to_dict
 from carla.config.loader import from_dict
 from carla.config.schema import ExperimentConfig
@@ -89,9 +89,6 @@ def validate_strategy(config: ExperimentConfig) -> None:
         raise ValueError("ppo.upgo_coef and strategy_value_coef cannot be negative")
 
 
-EVAL_BOTS = ("random", "heuristic", *STYLED_BOTS)
-
-
 def _validate(config: ExperimentConfig) -> None:
     if config.model.encoder not in ("mlp", "gnn", "strategy"):
         raise ValueError("model.encoder must be mlp, gnn or strategy")
@@ -131,14 +128,19 @@ def _validate(config: ExperimentConfig) -> None:
         raise ValueError("env.shaping_gamma must equal ppo.gamma for potential-based shaping")
     if config.eval.every_env_steps < 0 or config.eval.boards <= 0:
         raise ValueError("evaluation interval must be nonnegative and boards positive")
+    from carla.agents.registry import is_agent_name
+
     if (
         not config.eval.opponents
         or any(
-            any(part not in EVAL_BOTS for part in name.split(",")) for name in config.eval.opponents
+            not all(is_agent_name(part.strip()) for part in name.split(","))
+            for name in config.eval.opponents
         )
         or len(set(config.eval.opponents)) != len(config.eval.opponents)
     ):
-        raise ValueError(f"evaluation opponents must be distinct bot tables of {EVAL_BOTS}")
+        raise ValueError(
+            "evaluation opponents must be distinct registry agent names or tables of three"
+        )
 
 
 def _load_initial_weights(path: Path, policy, config: ExperimentConfig) -> None:

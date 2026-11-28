@@ -22,7 +22,7 @@ from carla.envs.catan_env import ExternalAgent
 from carla.models.base import PolicyNetwork
 from carla.models.factory import build_policy
 
-BOT_KINDS = (
+NAMED_BOT_KINDS = (
     "random",
     "heuristic",
     "heuristic_city",
@@ -33,7 +33,29 @@ BOT_KINDS = (
     "heuristic_expansion_v1",
     "heuristic_devcard_v1",
 )
+"""Bot kinds that are their own registry name (older configs); "agent" names any other."""
+BOT_KINDS = (*NAMED_BOT_KINDS, "agent")
+PROCESS_BACKED = ("jsettlers-smart-adapted", "jsettlers-fast-adapted", "external")
+"""Agents running another process; their state cannot be pickled with a rollout worker."""
 POLICY_KINDS = ("self", "snapshot", "checkpoint")
+
+
+def agent_name(spec: OpponentSpec) -> str:
+    """The registry name a fixed bot spec builds (`carla.agents.make_agent`)."""
+    from carla.agents.registry import is_agent_name
+
+    if spec.kind in NAMED_BOT_KINDS:
+        return spec.kind
+    if spec.kind == "agent":
+        if not spec.name or not is_agent_name(spec.name):
+            raise ValueError(f"unknown opponent agent {spec.name!r}")
+        if spec.name in PROCESS_BACKED:
+            raise ValueError(
+                f"{spec.name} runs in another process and cannot be a training opponent; "
+                "use its native port or evaluate against it instead"
+            )
+        return spec.name
+    raise ValueError(f"opponent kind {spec.kind!r} is not a fixed bot")
 
 
 def bot_tables(config: OpponentPoolConfig, num_workers: int, envs_per_worker: int) -> list:
@@ -45,7 +67,8 @@ def bot_tables(config: OpponentPoolConfig, num_workers: int, envs_per_worker: in
     """
     specs = config.pool
     if not specs or any(spec.kind not in BOT_KINDS or spec.weight <= 0 for spec in specs):
-        raise ValueError("synchronous PPO opponents must be random/heuristic with positive weight")
+        raise ValueError("fixed opponents must be random, heuristic or agent with positive weight")
+    names = [agent_name(spec) for spec in specs]
     tables_count = num_workers * envs_per_worker
     total = 3 * tables_count
     weight_sum = sum(spec.weight for spec in specs)
@@ -58,7 +81,7 @@ def bot_tables(config: OpponentPoolConfig, num_workers: int, envs_per_worker: in
         for table in range(tables_count):
             fraction = (seat * tables_count + table + 0.5) / total
             index = next((i for i, bound in enumerate(bounds) if fraction < bound), len(specs) - 1)
-            kinds[table // envs_per_worker][table % envs_per_worker][seat] = specs[index].kind
+            kinds[table // envs_per_worker][table % envs_per_worker][seat] = names[index]
     return kinds
 
 
@@ -152,7 +175,7 @@ class League:
 
     def _agent(self, index: int, spec: OpponentSpec) -> Agent:
         if spec.kind in BOT_KINDS:
-            return make_agent(spec.kind)
+            return make_agent(agent_name(spec))
         if spec.kind == "checkpoint":
             key = f"checkpoint:{index}"
             return ExternalAgent(self.names[key], key)

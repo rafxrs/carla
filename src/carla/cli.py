@@ -110,7 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--opponent",
         default="heuristic",
-        help="a bot for every seat, or a comma-separated table of three bots",
+        help="registry agent for all three opponent seats (e.g. heuristic, heuristic_city~0.2, "
+        "native-f, jsettlers-fast-native, ppo:<checkpoint>), or a comma-separated table of three",
     )
     p.add_argument(
         "--strategy",
