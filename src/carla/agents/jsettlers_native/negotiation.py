@@ -15,7 +15,7 @@ from carla.planning.jsettlers_eta import ORDER
 from .estimator import periods_for_corners, player_corners, ratios_for_corners, rolls
 from .knowledge import ResourceKnowledge
 from .strategies import bank_trade
-from .trackers import PieceType
+from .trackers import COSTS, PieceType
 
 
 class Response(IntEnum):
@@ -101,11 +101,24 @@ def consider_offer(
 
 
 class Negotiator:
-    """Original offer-search stages with explicit plan/ETA dependencies."""
+    """Original offer-search stages with explicit plan/ETA dependencies.
 
-    def __init__(self, seat, memory, knowledge, plan_for, win_times):
+    `relative_guard` is a CARLA extension, off for the faithful port. considerOffer2 accepts
+    any offer that shortens the receiver's own build, however much more it helps the sender, so
+    an opponent that proposes every turn to three such robots collects the trades that finish
+    its builds. With the guard, our own answers (never our predictions of other robots, which
+    stay the original model) also require our gain in estimated rolls toward our target to be
+    at least the sender's largest gain toward any piece. The sender's side deliberately does
+    not use the target we predict for it: that prediction runs our own planner for a player
+    that is not one of us, and against CARLA's heuristic it showed no gain for most offers that
+    finished a build. A refused offer is answered with a counteroffer, as the original does for
+    offers that do not help it.
+    """
+
+    def __init__(self, seat, memory, knowledge, plan_for, win_times, *, relative_guard=False):
         self.seat, self.memory, self.knowledge = seat, memory, knowledge
         self.plan_for, self.win_times = plan_for, win_times
+        self.relative_guard = relative_guard
         self.recipients = ()
 
     def eta(self, player):
@@ -142,7 +155,7 @@ class Negotiator:
                     location == sender_target.location for _, location in target.conflicts
                 )
         corners = player_corners(state, receiver)
-        return consider_offer(
+        response = consider_offer(
             self.knowledge.hands[receiver],
             target.cost,
             offer.receive,
@@ -151,6 +164,29 @@ class Negotiator:
             ratios_for_corners(state.board, corners),
             sender_win_eta=self.eta(sender),
             in_race=race,
+        )
+        if response == Response.ACCEPT and self.relative_guard and receiver == self.seat:
+            ours = self.gain(state, receiver, target.cost, offer.receive, offer.give)
+            theirs = max(
+                self.gain(state, sender, cost, offer.give, offer.receive) for cost in COSTS.values()
+            )
+            if theirs > ours:
+                return Response.COUNTER
+        return response
+
+    def gain(self, state, player, target, out, into):
+        """Rolls saved toward `target` by `player` giving `out` and getting `into`, judged from
+        the cards we know they hold (all of ours; an opponent's tracked known cards)."""
+        hand = self.knowledge.hands[player]
+        corners = player_corners(state, player)
+        periods = periods_for_corners(state.board, corners)
+        ratios = ratios_for_corners(state.board, corners)
+        after = ResourceKnowledge(hand.known[:], hand.unknown)
+        for resource in range(5):
+            after.change(resource, -out[resource])
+            after.change(resource, into[resource])
+        return rolls(hand.known, target, periods, ratios, cutoff=1000) - rolls(
+            after.known, target, periods, ratios, cutoff=1000
         )
 
     def _aux(self, state, give, receive, resource):

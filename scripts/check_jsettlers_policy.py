@@ -18,11 +18,14 @@ from carla.engine.config import EngineConfig
 from carla.eval.provenance import archive_sources
 
 
-def compare(strategy, seed, seat, trading, limit, output, compatibility="native"):
+def compare(
+    strategy, seed, seat, trading, limit, output, compatibility="native", counteroffers=None
+):
     game = Game(EngineConfig(max_turns=220, allow_domestic_trade=trading), seed)
-    native, reference = NativeJSettlersAgent(strategy, compatibility=compatibility), JSettlersAgent(
-        strategy
+    native = NativeJSettlersAgent(
+        strategy, compatibility=compatibility, counteroffers=counteroffers
     )
+    reference = JSettlersAgent(strategy, counteroffers=native.counteroffers)
     others = [HeuristicAgent() for _ in range(4)]
     prefix = f"{strategy}-{seed}-{seat}-trade{int(trading)}"
     row = {
@@ -35,6 +38,7 @@ def compare(strategy, seed, seat, trading, limit, output, compatibility="native"
         "first_divergence": None,
         "failure": None,
         "compatibility": compatibility,
+        "counteroffers": native.counteroffers,
     }
     try:
         native.reset(game, seat, 42)
@@ -104,6 +108,12 @@ if __name__ == "__main__":
     parser.add_argument("--max-decisions", type=int, default=100)
     parser.add_argument("--compatibility", choices=("native", "java-adapter"), default="native")
     parser.add_argument(
+        "--counteroffers",
+        choices=("first", "consider"),
+        default=None,
+        help="confirm rule for both bots (default: follows --compatibility)",
+    )
+    parser.add_argument(
         "--output", type=Path, default=Path("outputs/benchmarks/native-jsettlers-policy")
     )
     args = parser.parse_args()
@@ -126,6 +136,7 @@ if __name__ == "__main__":
                 args.max_decisions,
                 args.output,
                 args.compatibility,
+                args.counteroffers,
             )
             report["cases"].append(row)
             (args.output / "report.json").write_text(

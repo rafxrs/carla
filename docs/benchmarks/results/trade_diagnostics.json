@@ -1,0 +1,239 @@
+{
+  "description": "Per-game trade counts for the CARLA heuristic against three JSettlers ports, from scripts/jsettlers_trade_diagnostics.py (trading on; each board in all four seats). Variants: first = counteroffers confirmed unexamined (old adapter), consider = counteroffers judged by considerOffer2, guarded = consider + trade_guard='relative'.",
+  "runs": [
+    {
+      "arguments": {
+        "strategy": "fast",
+        "agent": "heuristic",
+        "variants": [
+          "first",
+          "consider",
+          "guarded"
+        ],
+        "boards": 20,
+        "seed": 7000552,
+        "max_turns": 300,
+        "workers": 14,
+        "agent_trades": "on"
+      },
+      "variants": {
+        "first": {
+          "games": 80,
+          "per_game": {
+            "proposals": 16.05,
+            "counteroffers": 12.4,
+            "bot_confirms_counter": 4.65,
+            "trades": 8.0875,
+            "wins": 0.425,
+            "bot_confirms_acceptance": 1.775,
+            "bot_accepts": 1.525
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "first"
+        },
+        "consider": {
+          "games": 80,
+          "per_game": {
+            "proposals": 16.5125,
+            "counteroffers": 14.95,
+            "bot_confirms_acceptance": 1.825,
+            "trades": 3.825,
+            "wins": 0.2875,
+            "bot_confirms_counter": 0.3625,
+            "bot_accepts": 1.575
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider"
+        }
+      }
+    },
+    {
+      "arguments": {
+        "strategy": "fast",
+        "agent": "heuristic",
+        "variants": [
+          "guarded"
+        ],
+        "boards": 20,
+        "seed": 7000552,
+        "max_turns": 300,
+        "agent_trades": "on",
+        "workers": 14
+      },
+      "variants": {
+        "guarded": {
+          "games": 80,
+          "per_game": {
+            "proposals": 16.9125,
+            "counteroffers": 15.0375,
+            "bot_confirms_acceptance": 2.3875,
+            "trades": 4.0125,
+            "wins": 0.3125,
+            "bot_confirms_counter": 0.275,
+            "bot_accepts": 1.1
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider",
+          "trade_guard": "relative"
+        }
+      }
+    },
+    {
+      "arguments": {
+        "strategy": "smart",
+        "agent": "heuristic",
+        "variants": [
+          "first",
+          "consider",
+          "guarded"
+        ],
+        "boards": 20,
+        "seed": 7000552,
+        "max_turns": 300,
+        "workers": 14,
+        "agent_trades": "on"
+      },
+      "variants": {
+        "first": {
+          "games": 80,
+          "per_game": {
+            "proposals": 18.0125,
+            "counteroffers": 17.6125,
+            "bot_confirms_counter": 5.0375,
+            "trades": 8.5875,
+            "bot_accepts": 2.0875,
+            "bot_confirms_acceptance": 1.4625,
+            "wins": 0.275
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "first"
+        },
+        "consider": {
+          "games": 80,
+          "per_game": {
+            "proposals": 18.5625,
+            "counteroffers": 20.5875,
+            "bot_accepts": 2.825,
+            "trades": 5.1625,
+            "bot_confirms_acceptance": 1.9,
+            "wins": 0.375,
+            "bot_confirms_counter": 0.4625
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider"
+        }
+      }
+    },
+    {
+      "arguments": {
+        "strategy": "smart",
+        "agent": "heuristic",
+        "variants": [
+          "guarded"
+        ],
+        "boards": 20,
+        "seed": 7000552,
+        "max_turns": 300,
+        "workers": 14,
+        "agent_trades": "on"
+      },
+      "variants": {
+        "guarded": {
+          "games": 80,
+          "per_game": {
+            "proposals": 18.7375,
+            "counteroffers": 22.4875,
+            "bot_confirms_acceptance": 2.325,
+            "trades": 4.6125,
+            "wins": 0.225,
+            "bot_confirms_counter": 0.2875,
+            "bot_accepts": 1.8875
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider",
+          "trade_guard": "relative"
+        }
+      }
+    },
+    {
+      "arguments": {
+        "strategy": "smart",
+        "agent": "heuristic",
+        "variants": [
+          "consider",
+          "guarded"
+        ],
+        "boards": 40,
+        "seed": 7000552,
+        "max_turns": 300,
+        "agent_trades": "on",
+        "workers": 14
+      },
+      "variants": {
+        "consider": {
+          "games": 160,
+          "per_game": {
+            "proposals": 18.825,
+            "counteroffers": 21.53125,
+            "bot_accepts": 3.00625,
+            "trades": 5.23125,
+            "bot_confirms_acceptance": 1.83125,
+            "wins": 0.25625,
+            "bot_confirms_counter": 0.53125
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider"
+        },
+        "guarded": {
+          "games": 160,
+          "per_game": {
+            "proposals": 19.28125,
+            "counteroffers": 23.00625,
+            "bot_confirms_acceptance": 2.35,
+            "trades": 4.6,
+            "wins": 0.23125,
+            "bot_confirms_counter": 0.35,
+            "bot_accepts": 1.8125
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider",
+          "trade_guard": "relative"
+        }
+      }
+    },
+    {
+      "arguments": {
+        "strategy": "smart",
+        "agent": "heuristic",
+        "variants": [
+          "consider",
+          "guarded"
+        ],
+        "boards": 40,
+        "seed": 7000552,
+        "max_turns": 300,
+        "agent_trades": "off",
+        "workers": 14
+      },
+      "variants": {
+        "consider": {
+          "games": 160,
+          "per_game": {
+            "wins": 0.1125
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider"
+        },
+        "guarded": {
+          "games": 160,
+          "per_game": {
+            "wins": 0.15625
+          },
+          "compatibility": "java-adapter",
+          "counteroffers": "consider",
+          "trade_guard": "relative"
+        }
+      }
+    }
+  ]
+}

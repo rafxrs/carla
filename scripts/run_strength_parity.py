@@ -14,7 +14,10 @@ same game seeds, so their games are paired by (board, seat). Two questions are a
 Pairs: catanatron-f / native-f-upstream, catanatron-ab2 / native-ab2-upstream (no domestic
 trading; Catanatron never trades), and jsettlers-{fast,smart}-adapted / -native (with and
 without domestic trading; native in `java-adapter` mode by default, the wrapper's own boundary
-policy). Failed games are recorded and excluded from pairing. `--retry-failures` replays them
+policy). `--counteroffers consider` makes both JSettlers bots judge counteroffers before
+confirming one, as the original robot does; the default `first` keeps the original adapter,
+which confirms the first legal partner unexamined. `--extra-bots` adds unpaired conditions on the
+same seeds (for example `jsettlers-smart-guarded`), reported with the per-bot win rates. Failed games are recorded and excluded from pairing. `--retry-failures` replays them
 after a fix: the failure stays in the journal, the retry is appended, and analysis uses each
 game's latest row.
 
@@ -22,6 +25,7 @@ Example (about 50 minutes on 16 cores):
     python scripts/run_strength_parity.py --boards 160 --output outputs/benchmarks/parity
     python scripts/run_strength_parity.py --retry-failures --output outputs/benchmarks/parity
     python scripts/run_strength_parity.py --analyze-only --output outputs/benchmarks/parity
+    python scripts/run_strength_parity.py --pairs jsettlers-fast jsettlers-smart --trading on         --counteroffers consider --extra-bots jsettlers-fast-guarded jsettlers-smart-guarded         --output outputs/benchmarks/parity-consider
 """
 
 import argparse
@@ -44,7 +48,7 @@ PAIRS = {
 PROCESS_BACKED = ("jsettlers-fast-adapted", "jsettlers-smart-adapted")
 
 
-def conditions(pairs, trading_modes):
+def conditions(pairs, trading_modes, extra_bots=()):
     out = []
     for pair in pairs:
         wrapper, port, modes = PAIRS[pair]
@@ -53,6 +57,10 @@ def conditions(pairs, trading_modes):
                 continue
             for role, name in (("wrapper", wrapper), ("port", port)):
                 out.append({"pair": pair, "role": role, "bot": name, "trading": trading})
+    modes = {"both": (False, True), "on": (True,), "off": (False,)}[trading_modes]
+    for name in extra_bots:
+        for trading in modes if name.startswith("jsettlers-") else (False,):
+            out.append({"pair": None, "role": "extra", "bot": name, "trading": trading})
     return out
 
 
@@ -60,7 +68,7 @@ def condition_key(c):
     return f"{c['bot']}|trading={int(c['trading'])}"
 
 
-def play_one(condition, board, seat, game_seed, max_turns, jsettlers_mode):
+def play_one(condition, board, seat, game_seed, max_turns, jsettlers_mode, counteroffers="first"):
     """One game: the heuristic in `seat`, three copies of the condition's bot elsewhere."""
     from carla.agents.api import AgentSpec
     from carla.agents.registry import make_agent
@@ -68,11 +76,12 @@ def play_one(condition, board, seat, game_seed, max_turns, jsettlers_mode):
     from carla.eval.runner import play_game
 
     name = condition["bot"]
-    parameters = (
-        {"compatibility": jsettlers_mode}
-        if name.startswith("jsettlers-") and name.endswith("-native")
-        else {}
-    )
+    parameters = {}
+    if name.startswith("jsettlers-") and name.endswith(("-native", "-guarded")):
+        # A guarded port then differs from the paired port by its trade guard alone.
+        parameters = {"compatibility": jsettlers_mode, "counteroffers": counteroffers}
+    elif name.startswith("jsettlers-") and name.endswith("-adapted"):
+        parameters = {"counteroffers": counteroffers}
     row = {
         "condition": condition_key(condition),
         **condition,
@@ -206,6 +215,31 @@ def analyze(rows, margin, seed=0, min_boards=30):
                 "mcnemar_exact_p": mcnemar_exact(b, c),
                 "verdict": verdict,
             }
+    # Guarded ports against the same port without the guard: the guard's effect, paired.
+    report["variants"] = {}
+    for key in sorted(by_condition):
+        bot, trading = key.split("|")
+        base = f"{bot.removesuffix('-guarded')}-native|{trading}"
+        if not bot.endswith("-guarded") or base not in by_condition:
+            continue
+        g = {(r["board"], r["seat"]): r for r in by_condition[key] if r["failure"] is None}
+        p = {(r["board"], r["seat"]): r for r in by_condition[base] if r["failure"] is None}
+        common = sorted(set(g) & set(p))
+        if not common:
+            continue
+        diffs = {}
+        for game in common:
+            d = float(p[game]["heuristic_win"]) - float(g[game]["heuristic_win"])
+            diffs.setdefault(game[0], []).append(d)
+        low, high = bootstrap(diffs, mean, rng)
+        report["variants"][key] = {
+            "baseline": base,
+            "paired_games": len(common),
+            "heuristic_win_rate_vs_baseline": mean([float(p[x]["heuristic_win"]) for x in common]),
+            "heuristic_win_rate_vs_variant": mean([float(g[x]["heuristic_win"]) for x in common]),
+            "difference_baseline_minus_variant": mean([d for ds in diffs.values() for d in ds]),
+            "difference_ci95_board_bootstrap": [low, high],
+        }
     report["note"] = (
         "Heuristic against three copies of one bot, CARLA referee; 0.25 is parity. Intervals "
         "resample boards (each board is played in all four seats). Port and wrapper games share "
@@ -243,6 +277,18 @@ def table(report):
             f"{q['difference_wrapper_minus_port']:+.3f} [{low:+.3f}, {high:+.3f}] | "
             f"{q['mcnemar_exact_p']:.3f} | {q['verdict']} |"
         )
+    if report.get("variants"):
+        lines += [
+            "",
+            "| Variant | Baseline | Paired games | Heuristic: baseline minus variant (95% CI) |",
+            "| --- | --- | --- | --- |",
+        ]
+        for key, v in report["variants"].items():
+            low, high = v["difference_ci95_board_bootstrap"]
+            lines.append(
+                f"| {key} | {v['baseline']} | {v['paired_games']} | "
+                f"{v['difference_baseline_minus_variant']:+.3f} [{low:+.3f}, {high:+.3f}] |"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -267,6 +313,15 @@ def main():
     parser.add_argument(
         "--jsettlers-mode", choices=("java-adapter", "native"), default="java-adapter"
     )
+    parser.add_argument(
+        "--counteroffers",
+        choices=("first", "consider"),
+        default="first",
+        help="JSettlers confirm rule, for wrapper and port alike",
+    )
+    parser.add_argument(
+        "--extra-bots", nargs="*", default=[], help="unpaired bots played on the same seeds"
+    )
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     parser.add_argument("--java-workers", type=int, default=4, help="concurrent games with JVMs")
     parser.add_argument("--margin", type=float, default=0.05, help="equivalence margin")
@@ -282,7 +337,12 @@ def main():
     rows = [json.loads(line) for line in journal.open(encoding="utf-8")] if journal.exists() else []
 
     if not args.analyze_only:
-        if any(c["bot"] in PROCESS_BACKED for c in conditions(args.pairs, args.trading)):
+        if (args.output / "manifest.json").exists():
+            previous = json.loads((args.output / "manifest.json").read_text(encoding="utf-8"))
+            if previous.get("jsettlers_counteroffers", "first") != args.counteroffers:
+                parser.error("--counteroffers differs from this output's manifest")
+        planned = conditions(args.pairs, args.trading, args.extra_bots)
+        if any(c["bot"] in PROCESS_BACKED for c in planned):
             for variable in ("JSETTLERS_JAR", "CARLA_JSETTLERS_CLASSES"):
                 if not os.environ.get(variable):
                     parser.error(f"{variable} is required for the Java wrappers")
@@ -304,6 +364,8 @@ def main():
             "seed": args.seed,
             "max_turns": args.max_turns,
             "jsettlers_native_mode": args.jsettlers_mode,
+            "jsettlers_counteroffers": args.counteroffers,
+            "extra_bots": args.extra_bots,
             "margin": args.margin,
             "retry_failures": args.retry_failures,
             "python": platform.python_version(),
@@ -323,7 +385,7 @@ def main():
         jobs = [
             (c, board, seat, derive_seed(args.seed, "parity-board", board))
             for board in range(args.boards)  # board-major: partial runs stay balanced
-            for c in conditions(args.pairs, args.trading)
+            for c in planned
             for seat in range(4)
             if (condition_key(c), board, seat) not in done
         ]
@@ -336,7 +398,14 @@ def main():
         ):
             futures = [
                 (java_pool if c["bot"] in PROCESS_BACKED else pool).submit(
-                    play_one, c, board, seat, seed, args.max_turns, args.jsettlers_mode
+                    play_one,
+                    c,
+                    board,
+                    seat,
+                    seed,
+                    args.max_turns,
+                    args.jsettlers_mode,
+                    args.counteroffers,
                 )
                 for c, board, seat, seed in jobs
             ]

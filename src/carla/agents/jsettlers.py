@@ -9,9 +9,16 @@ from carla.engine.topology import EDGE_CORNERS, PORT_CORNERS, TILE_AXIAL
 
 
 class JSettlersAgent(ExternalAgent):
-    def __init__(self, strategy="smart", *, jar=None, classes=None, timeout=30):
+    def __init__(
+        self, strategy="smart", *, jar=None, classes=None, timeout=30, counteroffers="first"
+    ):
+        """`counteroffers="consider"` makes the robot judge each counteroffer with considerOffer2
+        before confirming it, as JSettlers' own handleMAKEOFFER does; the default "first" keeps
+        the original adapter, which confirms the first legal partner unexamined."""
         if strategy not in ("smart", "fast"):
             raise ValueError("JSettlers strategy must be smart or fast")
+        if counteroffers not in ("first", "consider"):
+            raise ValueError("counteroffers must be first or consider")
         jar = jar or os.environ.get("JSETTLERS_JAR")
         classes = classes or os.environ.get("CARLA_JSETTLERS_CLASSES")
         if not jar or not classes or not Path(jar).is_file() or not Path(classes).is_dir():
@@ -27,6 +34,7 @@ class JSettlersAgent(ExternalAgent):
                 os.pathsep.join((str(classes), str(jar))),
                 "osp.jsettlers.CarlaAgent",
                 strategy,
+                counteroffers,
             ],
             timeout,
         )

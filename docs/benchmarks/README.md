@@ -26,6 +26,7 @@ after editing `adapters/jsettlers/` with `python scripts/setup_benchmarks.py --s
 | `native-f-upstream`, `native-ab2-upstream` | Catanatron ValueFunction / AlphaBeta(2) ports, upstream chance handling | **benchmark** |
 | `native-f`, `native-ab2` | the same ports with exact expectations (a better-defined variant, not upstream) | label as CARLA variants |
 | `jsettlers-fast-native`, `jsettlers-smart-native` | JSettlers FAST / SMART ports, with domestic trading | **benchmark** |
+| `jsettlers-fast-guarded`, `jsettlers-smart-guarded` | the same ports with a trade guard (`trade_guard="relative"`), harder to farm for trades | **benchmark with trading**; label as CARLA variants |
 | `catanatron-f`, `catanatron-ab2` | original Catanatron code on a reconstructed world | validation |
 | `jsettlers-fast-adapted`, `jsettlers-smart-adapted` | original Java robot in a sidecar process | validation |
 | `heuristic`, `random`, `ppo:<checkpoint>` | CARLA's own bots and trained policies | |
@@ -80,10 +81,12 @@ move applied ([results/policy_corpus.json](results/policy_corpus.json)):
 | `native-f-upstream` | Catanatron's engine, 16 games | 1381/1381 (100%); whole games reproduce exactly when seated |
 | `native-ab2-upstream` | Catanatron's engine, 16 games | 984/986 (99.8%); whole games reproduce exactly when seated |
 | `jsettlers-fast-native`, `-smart-native` | CARLA, Java wrapper as reference, 128 games, trading on and off | 13,869/13,871 (one position) |
+| the same, both judging counteroffers (`counteroffers="consider"`) | CARLA, 32 games, trading on, 340 trade confirmations | 4,670/4,672 (one position, not a trade decision) |
 
 ```powershell
 python scripts/check_catanatron_policy.py compare --bots f ab2 --seeds 12 31 47 58 --information open --chance upstream
 python scripts/check_jsettlers_policy.py --compatibility java-adapter --seed 31 --seats 0 1 2 3 --max-decisions 400 --trading
+python scripts/check_jsettlers_policy.py --compatibility java-adapter --counteroffers consider --seed 31 --seats 0 1 2 3 --max-decisions 400 --trading
 python scripts/run_strength_parity.py --boards 160 --output outputs/benchmarks/parity
 ```
 
@@ -105,8 +108,149 @@ boards for Catanatron and 160 for JSettlers, each in all four seats; 0.25 is par
 | JSettlers SMART | off | 0.205 | 0.206 | −0.002 [−0.013, +0.009] | equivalent |
 | JSettlers SMART | on | 0.400 | 0.406 | −0.006 [−0.022, +0.011] | equivalent |
 
-The CARLA heuristic is about even with FAST and below SMART without trading, beats both
-Catanatron bots, and wins about 40% against either JSettlers bot when domestic trading is on.
+The CARLA heuristic is about even with FAST and below SMART without trading, and beats both
+Catanatron bots. The trading-on rows (about 40% against either JSettlers bot) are correct as a
+port-versus-wrapper check but overstate the heuristic: both bots there confirm counteroffers
+without judging them. The next section explains this and gives the numbers to use instead.
+
+## Trading against JSettlers
+
+JSettlers is a strong benchmark for building and planning, but its trading is easy to farm.
+A bot that proposes a one-for-one trade on most turns and counters most offers, as the CARLA
+heuristic does, wins far more often once domestic trading is on. Treat trading-on results
+against the plain ports with care, and report them next to the guarded variants below.
+
+### Why it is exploitable
+
+1. **Counteroffers were confirmed unexamined.** In real JSettlers, a counteroffer reaches the
+   robot as a new offer and goes through `considerOffer2`. The CARLA adapter
+   (`CarlaAgent.java`, phase `TRADE_CONFIRM`) instead confirmed the first legal partner, and
+   the port reproduced this in `java-adapter` mode. The heuristic answers most JSettlers
+   proposals with its own "my surplus card for the card I need" counteroffer, so the robots
+   gave away cards they never evaluated. This is an adapter artefact, not JSettlers behaviour.
+   `counteroffers="consider"` fixes it in both the wrapper and the port.
+2. **Acceptance is purely self-interested.** `considerOffer2` accepts any offer that shortens
+   the robot's own build time toward its next planned piece. It checks the proposer only when
+   the proposer is close to winning (win ETA of 25 rolls or less) or racing it for the same
+   spot. A one-card trade that saves the robot a roll and completes the proposer's settlement
+   is accepted. Few proposals pass (2 to 3 of about 18 per game below), but proposing costs
+   nothing, so a bot that proposes every turn to three robots collects every trade that does.
+3. **The robots model their partners as JSettlers robots.** `makeOffer` only proposes what it
+   predicts the recipient's `considerOffer2` would accept, and `considerOffer2` predicts the
+   sender's target with the robot's own planner. Against a different bot both predictions are
+   often wrong: its proposals get countered, and it misjudges what a trade is worth to the
+   other side. In three logged SMART games, the predicted target showed no gain for the
+   heuristic in 175 of 218 offers it judged.
+
+Per-game trade counts for the heuristic against three ports
+([results/trade_diagnostics.json](results/trade_diagnostics.json); 20 boards × 4 seats,
+trading on):
+
+| Bot | Confirm rule | Heuristic proposals | Bot acceptances | Heuristic counteroffers | Counteroffers confirmed | Trades with the heuristic |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| FAST | first (old adapter) | 16.1 | 1.5 | 12.4 | 4.7 | 8.1 |
+| FAST | consider | 16.5 | 1.6 | 14.9 | 0.4 | 3.8 |
+| FAST | consider + guard | 16.9 | 1.1 | 15.0 | 0.3 | 4.0 |
+| SMART | first (old adapter) | 18.0 | 2.1 | 17.6 | 5.0 | 8.6 |
+| SMART | consider | 18.6 | 2.8 | 20.6 | 0.5 | 5.2 |
+| SMART | consider + guard | 18.7 | 1.9 | 22.5 | 0.3 | 4.6 |
+
+With the old adapter, more than half of the heuristic's trades were counteroffers the robots
+never judged.
+
+### Strength once counteroffers are judged
+
+Same design, seeds and boards as above (160 boards in all four seats, trading on), with both
+bots set to `counteroffers="consider"`
+([results/strength_parity_counteroffers.json](results/strength_parity_counteroffers.json)):
+
+| Bot | Heuristic win rate (95% CI) | Paired difference (95% CI) | Without trading (above) |
+| --- | --- | --- | --- |
+| FAST wrapper | 0.258 [0.223, 0.295] | wrapper − port: −0.002 [−0.011, +0.008], equivalent | 0.245 |
+| FAST port | 0.259 [0.225, 0.297] | | 0.252 |
+| `jsettlers-fast-guarded` | 0.266 [0.230, 0.303] | port − guarded: −0.006 [−0.034, +0.020] | |
+| SMART wrapper | 0.292 [0.255, 0.330] | wrapper − port: −0.008 [−0.025, +0.008], equivalent | 0.205 |
+| SMART port | 0.300 [0.261, 0.341] | | 0.206 |
+| `jsettlers-smart-guarded` | 0.261 [0.230, 0.295] | port − guarded: +0.039 [−0.002, +0.081] | |
+
+Judging counteroffers removes the whole trading edge against FAST (0.40 to 0.26, against
+0.245 without trading) and most of it against SMART (0.40 to 0.30, against 0.205). The port
+stays equivalent to the wrapper in this mode.
+
+The edge left against SMART comes from the heuristic's own trades, not from the robots'
+trades among themselves. On 40 boards, each in all four seats, a heuristic that never trades
+with players (bank and port trades only) wins 0.113 against three trading SMART ports, and
+0.256 when it trades: its own trades are worth about 14 points
+(`jsettlers_trade_diagnostics.py --agent-trades off`, below; a check on the first 40 parity
+boards gave 0.169 against 0.344). Both no-trade figures are below the 0.205 with trading off
+altogether, so the robots' trades among themselves help them; they do not explain the
+heuristic's edge.
+
+### The guarded variant
+
+`jsettlers-{fast,smart}-guarded` (`trade_guard="relative"` on the port, with counteroffers
+judged) adds one rule to the robot's own answers: accept only if the trade saves it at least
+as many estimated rolls toward its target as it saves the proposer toward **any** piece (road,
+settlement, city or development card). Otherwise it counters, as the original does for offers
+that do not help it. Its predictions of what other robots would accept stay the original
+ones, so its own proposals are unchanged.
+
+Measuring the proposer's gain toward any piece, not toward the target the robot predicts for
+it, is deliberate. A first version used the predicted target. Against the heuristic, that
+prediction showed no gain for about four offers in five, so the guard almost never fired and
+the heuristic's win rate did not move (paired difference −0.013 [−0.039, +0.013] for FAST and
++0.008 [−0.033, +0.047] for SMART; its games are kept as
+`games_superseded_guard_predicted_target.jsonl` in the parity output).
+
+What the guard does:
+
+- **Against SMART it removes some of the remaining edge.** It accepts the heuristic's
+  proposals less often (2.8 to 1.9 per game) and lowers its win rate from 0.300 to 0.261. The
+  paired difference is +0.039 [−0.002, +0.081], so it is suggestive at 640 games, not
+  conclusive. On the 40-board decomposition, the heuristic's own trades are worth about 8
+  points against the guarded robots (0.231 against 0.156 without trading), down from 14.
+- **Against FAST it changes nothing measurable** (−0.006 [−0.034, +0.020]). Once
+  counteroffers are judged there is no trading edge left to remove.
+- **It is not a JSettlers fix.** The guarded robots are a CARLA variant, never to be compared
+  with the Java robot as if they were the original. Against SMART the heuristic still gains
+  about 5 points from trading over the no-trading row.
+
+### Which bots to benchmark against
+
+- **No domestic trading:** `jsettlers-{fast,smart}-native`, which are equivalent to the
+  original robots.
+- **Domestic trading:** report both `jsettlers-{fast,smart}-native` and
+  `jsettlers-{fast,smart}-guarded`. The plain registry names already judge counteroffers,
+  because their default `compatibility="native"` does; only `java-adapter` mode and the
+  wrapper default to `"first"`. (The port rows above ran in `java-adapter` mode, to pair with
+  the wrapper; the registry default differs from them only in the declared CARLA
+  adaptations.) The plain ports are closest to the original robots; the
+  guarded ones are harder to farm. A trained policy that beats the plain ports much more often
+  than the guarded ones is probably farming trades, not out-playing the robots.
+
+```powershell
+carla evaluate runs/x/latest.pt --opponent jsettlers-smart-native --boards 50
+carla evaluate runs/x/latest.pt --opponent jsettlers-smart-guarded --boards 50
+python scripts/run_strength_parity.py --pairs jsettlers-fast jsettlers-smart --trading on `
+    --counteroffers consider --extra-bots jsettlers-fast-guarded jsettlers-smart-guarded `
+    --output outputs/benchmarks/parity-consider
+python scripts/jsettlers_trade_diagnostics.py --strategy smart --boards 20
+python scripts/jsettlers_trade_diagnostics.py --strategy smart --boards 40 `
+    --variants consider guarded --agent-trades off
+```
+
+### Further ways to harden JSettlers trading
+
+The guard is deliberately small. Stronger options, each best kept as a separate CARLA variant:
+
+- Weigh trades by the proposer's standing: refuse any trade that completes a build for the
+  leader or for a player a few VP from winning, not only below a win ETA of 25 rolls.
+- Cap completed trades per partner per turn or per game, so one opponent cannot farm all
+  three robots in turn.
+- Estimate the proposer's gain from its public production and the cards it asks for, not only
+  from the cards the robot has tracked. Unknown cards make the guard's estimate conservative.
+- Replace the JSettlers-robot model of partners with an opponent-specific one, so `makeOffer`
+  stops proposing trades another bot will only counter.
 
 ## Declared differences
 
@@ -120,8 +264,12 @@ Report results with these conditions:
 - **Randomness.** Under CARLA, the upstream-mode ports draw from their own seeded RNG, so they
   match the originals statistically, not move for move.
 - **Trading protocol.** JSettlers accepts immediately. CARLA collects every response and the
-  proposer confirms one partner. `compatibility="java-adapter"` confirms the first legal
-  partner as the wrapper does; the default re-checks counteroffers. Catanatron never trades.
+  proposer confirms one partner. With `counteroffers="first"` (the wrapper's default, and the
+  port's in `compatibility="java-adapter"`) the robot confirms the first legal partner without
+  judging a counteroffer, which real JSettlers robots never do; `counteroffers="consider"`
+  judges it with `considerOffer2` first, in the wrapper and the port alike. The published
+  trading-on parity rows use `"first"`; see [Trading against JSettlers](#trading-against-jsettlers).
+  Catanatron never trades.
 - **Known gap.** One JSettlers position diverges: two equal-length road paths, ordered by Java's
   setup-time graph expansion.
 

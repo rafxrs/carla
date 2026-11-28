@@ -34,13 +34,31 @@ class NativeJSettlersAgent(Agent):
     capabilities = AgentCapabilities(victory_points=(10,), domestic_trading="adapted")
     conformance = "experimental: component agreement is not whole-policy equivalence"
 
-    def __init__(self, strategy="smart", *, compatibility="native"):
+    def __init__(
+        self, strategy="smart", *, compatibility="native", counteroffers=None, trade_guard="none"
+    ):
+        """`counteroffers`: how the proposer picks a partner at TRADE_CONFIRM. "consider" runs
+        considerOffer2 on each counteroffer, as the original robot does when a counteroffer
+        arrives (handleMAKEOFFER); "first" confirms the first legal partner unexamined, as the
+        Java wrapper does by default. None follows `compatibility` (java-adapter: "first").
+
+        `trade_guard`: "none" is the original acceptance rule (accept whatever shortens our own
+        build). "relative" also refuses offers that help their maker more than us; this is a
+        CARLA extension, not JSettlers behaviour (see `Negotiator.consider`)."""
         if strategy not in ("smart", "fast"):
             raise ValueError("strategy must be smart or fast")
         if compatibility not in ("native", "java-adapter"):
             raise ValueError("compatibility must be native or java-adapter")
+        if counteroffers is None:
+            counteroffers = "first" if compatibility == "java-adapter" else "consider"
+        if counteroffers not in ("first", "consider"):
+            raise ValueError("counteroffers must be first or consider")
+        if trade_guard not in ("none", "relative"):
+            raise ValueError("trade_guard must be none or relative")
         self.strategy = strategy
         self.compatibility = compatibility
+        self.counteroffers = counteroffers
+        self.trade_guard = trade_guard
         self.name = f"jsettlers-{strategy}-native"
 
     def reset(self, game, seat, seed):
@@ -144,6 +162,7 @@ class NativeJSettlersAgent(Agent):
             self.knowledge,
             self._plan_for,
             lambda player: self.trackers[player].win_eta,
+            relative_guard=self.trade_guard == "relative",
         )
 
     def _robber(self, legal):
@@ -318,7 +337,7 @@ class NativeJSettlersAgent(Agent):
         return by_type[T.END_TURN][0]
 
     def _trade(self, state, by_type):
-        if state.phase == Phase.TRADE_CONFIRM and self.compatibility == "java-adapter":
+        if state.phase == Phase.TRADE_CONFIRM and self.counteroffers == "first":
             return by_type.get(T.CONFIRM_TRADE, by_type.get(T.CANCEL_TRADE))[0]
         negotiator = self._negotiator()
         if state.phase == Phase.TRADE_RESPONSE:
@@ -345,7 +364,7 @@ class NativeJSettlersAgent(Agent):
                     candidates.append(action)
             elif state.pending_trade is not None:
                 candidates.append(action)
-        # CARLA confirmation is an explicit adaptation: use seat order among
-        # acceptable offers. The Java adapter currently takes the first legal
-        # offer without this counteroffer-value check; traces declare this gap.
+        # CARLA confirmation is an explicit adaptation: use seat order among acceptable offers.
+        # The Java wrapper does the same with counteroffers="consider"; by default it takes the
+        # first legal partner without this check.
         return candidates[0] if candidates else by_type[T.CANCEL_TRADE][0]

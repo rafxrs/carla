@@ -105,4 +105,7 @@ Shared by FAST and SMART:
   building most.
 - **Negotiation:** offer trades toward the plan; accept only if it shortens their own build
   time, the partner is not close to winning, and the partner is not racing them for the same
-  spot.
+  spot. Nothing weighs how much the trade helps the partner, which makes the robots easy to
+  farm for trades (see [benchmarks/README.md](benchmarks/README.md#trading-against-jsettlers)).
+  `jsettlers-{fast,smart}-guarded` add one rule: refuse (and counter) an offer that saves the
+  partner more estimated rolls, toward whichever piece it helps most, than it saves them.

@@ -68,6 +68,14 @@ off by default and out of `to_dict` when False.
   (never on single gains); `wants_another` survives turns; `considerOffer2` checks the
   receiver's cards, then its target, then the sender's; counters only on `COUNTER`; threats
   match by type and location.
+- Confirming a trade: `counteroffers="first"` (the original adapter, and the default in
+  `java-adapter` mode) confirms the first legal partner without judging a counteroffer;
+  `"consider"` runs `considerOffer2` on it first, in the port and in the wrapper
+  (`CarlaAgent.java`, second command-line argument). Keep both: the published trading-on
+  results were measured with `"first"`.
+- `trade_guard="relative"` (`jsettlers-*-guarded`) is a CARLA extension and must stay off in
+  any comparison with the Java robot. It only changes our own answers, never the predictions
+  `makeOffer` makes of other robots.
 - An initial road with no scored destination uses destination coordinate 0.
 
 ## Before merging a change
@@ -77,7 +85,8 @@ off by default and out of `to_dict` when False.
    run (slow tests included).
 3. JSettlers corpus: `check_jsettlers_policy.py --compatibility java-adapter --seats 0 1 2 3
    --max-decisions 400`, with and without `--trading`, for seeds 12, 31, 47, 58, 101, 202, 303
-   and 404. Expect no divergence except seed 202, seat 2 (FAST).
+   and 404. Expect no divergence except seed 202, seat 2 (FAST). With `--trading
+   --counteroffers consider`, seeds 12, 31, 47 and 58 diverge only at seed 47, seat 2 (SMART).
 4. Catanatron corpus: `check_catanatron_policy.py compare --bots f ab2 --seeds 12 31 47 58
    --information open --chance upstream`. Expect F 100% and AB2 at least 99.8%. Run
    `tests/agents/test_catanatron_order.py` with Catanatron installed after touching
@@ -109,6 +118,9 @@ Agreement fails at the first differing *move*, but the cause is usually the firs
 - JSettlers seed 202, seat 2: two equal-length road paths ordered by Java's setup-time graph
   expansion. Fixing it means porting `SOCPlayerTracker`'s incremental updates from the first
   placement.
+- JSettlers seed 47, seat 2 (SMART, trading, counteroffers considered), step 346: after a Road
+  Building card the Java robot replans toward settlement 14 while the port keeps road 29. No
+  trade decision is involved; the history only reaches it in that mode.
 - AB2 upstream: inner-node road and maritime order (networkx and set iteration) is not
   reproduced.
 - Root order under CARLA (`order.py`): roads are emulated from the public board and match the

@@ -18,7 +18,11 @@ BENCHMARKS = (
     "jsettlers-fast-adapted",
     "jsettlers-smart-native",
     "jsettlers-fast-native",
+    "jsettlers-smart-guarded",
+    "jsettlers-fast-guarded",
 )
+"""`jsettlers-*-guarded` are the native ports with `trade_guard="relative"`: harder to exploit
+by trade spam, but a CARLA variant, not the original robots."""
 
 AGENTS: dict[str, Callable[[], Agent]] = {
     "random": RandomAgent,
@@ -43,9 +47,11 @@ def make_agent(name: str | AgentSpec) -> Agent:
         return ExternalAgent(**parameters)
     if name in BENCHMARKS:
         if name.startswith("jsettlers-"):
-            if name.endswith("-native"):
+            if name.endswith(("-native", "-guarded")):
                 from carla.agents.jsettlers_native.agent import NativeJSettlersAgent
 
+                if name.endswith("-guarded"):
+                    parameters = {"trade_guard": "relative", **parameters}
                 agent = NativeJSettlersAgent(
                     strategy="fast" if "fast" in name else "smart", **parameters
                 )

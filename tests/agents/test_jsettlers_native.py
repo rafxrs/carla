@@ -425,13 +425,29 @@ def test_native_policy_does_not_read_hidden_hands_or_change_referee():
     ],
 )
 def test_java_adapter_compatibility_decision_sequences(strategy, trading, seed, seat, limit):
+    _compare_with_java(strategy, trading, seed, seat, limit, "first")
+
+
+@JAVA
+@pytest.mark.parametrize(
+    ("strategy", "seed", "seat", "limit"),
+    [("fast", 12, 0, 155), ("smart", 12, 0, 182), ("smart", 31, 2, 200), ("fast", 58, 2, 182)],
+)
+def test_counteroffers_considered_like_the_java_wrapper(strategy, seed, seat, limit):
+    """Both judge counteroffers with considerOffer2 before confirming (counteroffers="consider")."""
+    _compare_with_java(strategy, True, seed, seat, limit, "consider")
+
+
+def _compare_with_java(strategy, trading, seed, seat, limit, counteroffers):
     from carla.agents.jsettlers import JSettlersAgent
     from carla.agents.jsettlers_native.agent import NativeJSettlersAgent
     from carla.engine.config import EngineConfig
 
     game = Game(EngineConfig(max_turns=220, allow_domestic_trade=trading), seed=seed)
-    native = NativeJSettlersAgent(strategy, compatibility="java-adapter")
-    reference = JSettlersAgent(strategy)
+    native = NativeJSettlersAgent(
+        strategy, compatibility="java-adapter", counteroffers=counteroffers
+    )
+    reference = JSettlersAgent(strategy, counteroffers=counteroffers)
     others, decisions = [HeuristicAgent() for _ in range(4)], 0
     try:
         native.reset(game, seat, 42)
@@ -525,3 +541,125 @@ def test_removed_prerequisite_recounts_like_remove_dependents():
     assert _incremental_count(previous, [37, 47], roads) == 1
     # Without removals or additions the original keeps its (possibly stale) count.
     assert _incremental_count(previous, [37, 47, 46], roads) == 2
+
+
+def _guard_case(receiver_hand, sender_hand, sender_piece="settlement"):
+    """Negotiator for seat 0 judging an offer from seat 1: seat 1 gives an ore for a brick.
+    Seat 0 builds toward a city and seat 1 toward a settlement (no race checks apply)."""
+    from types import SimpleNamespace
+
+    from carla.agents.jsettlers_native.negotiation import NegotiationMemory, Negotiator
+    from carla.agents.jsettlers_native.trackers import COSTS, PieceType
+    from carla.engine.actions import TradeOffer
+    from carla.engine.constants import CITY_COST
+    from carla.engine.state import Phase
+
+    game, policy = Game(seed=12), HeuristicAgent()
+    while game.state.phase != Phase.MAIN:
+        game.step(policy.act(game, game.decision_player, game.legal_actions()))
+    pieces = {
+        0: SimpleNamespace(type=PieceType.CITY, cost=CITY_COST, threats=(), conflicts=()),
+        1: SimpleNamespace(
+            type=PieceType.SETTLEMENT, cost=SETTLEMENT_COST, threats=(), conflicts=()
+        ),
+    }
+    if sender_piece == "city":
+        pieces[1] = SimpleNamespace(type=PieceType.CITY, cost=CITY_COST, threats=(), conflicts=())
+    knowledge = SimpleNamespace(
+        hands=[
+            ResourceKnowledge(list(receiver_hand)),
+            ResourceKnowledge(list(sender_hand)),
+            ResourceKnowledge(),
+            ResourceKnowledge(),
+        ]
+    )
+
+    def negotiator(guard):
+        return Negotiator(
+            0,
+            NegotiationMemory(seat=0),
+            knowledge,
+            lambda player: [pieces[player]],
+            [100] * 4,
+            relative_guard=guard,
+        )
+
+    offer = TradeOffer((0, 0, 0, 0, 1), (0, 1, 0, 0, 0))  # seat 1's side: gives ore, wants brick
+    probe = negotiator(True)
+    ours = probe.gain(game.state, 0, CITY_COST, offer.receive, offer.give)
+    theirs = max(
+        probe.gain(game.state, 1, cost, offer.give, offer.receive) for cost in COSTS.values()
+    )
+    return game.state, offer, negotiator, ours, theirs
+
+
+def test_relative_guard_counters_offers_that_help_the_sender_more():
+    from carla.agents.jsettlers_native.negotiation import Response
+
+    # The ore is one of three cards we lack; the brick completes the sender's settlement.
+    state, offer, negotiator, ours, theirs = _guard_case((0, 2, 0, 1, 1), (1, 0, 1, 1, 1))
+    assert 0 < ours < theirs
+    assert negotiator(False).consider(state, 1, 0, offer) == Response.ACCEPT
+    assert negotiator(True).consider(state, 1, 0, offer) == Response.COUNTER
+
+
+def test_relative_guard_does_not_trust_the_target_predicted_for_the_sender():
+    from carla.agents.jsettlers_native.negotiation import Response
+
+    # We predict a city for the sender, but the brick completes its settlement.
+    state, offer, negotiator, ours, theirs = _guard_case(
+        (0, 2, 0, 1, 1), (1, 0, 1, 1, 1), sender_piece="city"
+    )
+    assert 0 < ours < theirs
+    assert negotiator(True).consider(state, 1, 0, offer) == Response.COUNTER
+
+
+def test_relative_guard_keeps_offers_that_help_us_at_least_as_much():
+    from carla.agents.jsettlers_native.negotiation import Response
+
+    # The ore completes our city; the brick is one of several cards the sender lacks.
+    state, offer, negotiator, ours, theirs = _guard_case((0, 1, 0, 2, 2), (0, 0, 0, 0, 1))
+    assert ours >= theirs
+    assert negotiator(False).consider(state, 1, 0, offer) == Response.ACCEPT
+    assert negotiator(True).consider(state, 1, 0, offer) == Response.ACCEPT
+
+
+def test_relative_guard_does_not_change_predictions_of_other_robots():
+    from carla.agents.jsettlers_native.negotiation import Response
+
+    state, offer, negotiator, _, _ = _guard_case((0, 2, 0, 1, 1), (1, 0, 1, 1, 1))
+    guarded = negotiator(True)
+    guarded.seat = 2  # judging on seat 0's behalf, as makeOffer's recipient check does
+    assert guarded.consider(state, 1, 0, offer) == Response.ACCEPT
+
+
+def test_counteroffer_rule_defaults_follow_compatibility():
+    from carla.agents.jsettlers_native.agent import NativeJSettlersAgent
+    from carla.agents.registry import make_agent
+
+    assert NativeJSettlersAgent("fast").counteroffers == "consider"
+    assert NativeJSettlersAgent("fast", compatibility="java-adapter").counteroffers == "first"
+    explicit = NativeJSettlersAgent("fast", compatibility="java-adapter", counteroffers="consider")
+    assert explicit.counteroffers == "consider"
+    guarded = make_agent("jsettlers-smart-guarded")
+    assert (guarded.name, guarded.trade_guard, guarded.strategy) == (
+        "jsettlers-smart-guarded",
+        "relative",
+        "smart",
+    )
+    assert make_agent("jsettlers-smart-native").trade_guard == "none"
+    with pytest.raises(ValueError, match="trade_guard"):
+        NativeJSettlersAgent("fast", trade_guard="strict")
+
+
+def test_guarded_agent_finishes_a_trading_game():
+    from carla.agents.registry import make_agent
+    from carla.engine.config import EngineConfig
+    from carla.eval.runner import play_game
+
+    result = play_game(
+        [make_agent("jsettlers-fast-guarded"), *[HeuristicAgent() for _ in range(3)]],
+        12,
+        EngineConfig(max_turns=220, allow_domestic_trade=True),
+    )
+    assert result.winner is not None

@@ -1,0 +1,219 @@
+{
+  "conditions": {
+    "jsettlers-fast-adapted|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 165,
+      "heuristic_win_rate": 0.2578125,
+      "heuristic_win_rate_ci95": [
+        0.2234375,
+        0.2953125
+      ],
+      "heuristic_mean_vp": 7.8125,
+      "best_bot_mean_vp": 9.4765625,
+      "mean_seconds": 12.696698437499986
+    },
+    "jsettlers-fast-guarded|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 170,
+      "heuristic_win_rate": 0.265625,
+      "heuristic_win_rate_ci95": [
+        0.2296875,
+        0.303125
+      ],
+      "heuristic_mean_vp": 7.771875,
+      "best_bot_mean_vp": 9.4515625,
+      "mean_seconds": 6.474460937500001
+    },
+    "jsettlers-fast-native|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 166,
+      "heuristic_win_rate": 0.259375,
+      "heuristic_win_rate_ci95": [
+        0.2234375,
+        0.29375
+      ],
+      "heuristic_mean_vp": 7.828125,
+      "best_bot_mean_vp": 9.4703125,
+      "mean_seconds": 10.732415624999998
+    },
+    "jsettlers-smart-adapted|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 187,
+      "heuristic_win_rate": 0.2921875,
+      "heuristic_win_rate_ci95": [
+        0.253125,
+        0.33125
+      ],
+      "heuristic_mean_vp": 7.9640625,
+      "best_bot_mean_vp": 9.4375,
+      "mean_seconds": 32.42263281250001
+    },
+    "jsettlers-smart-guarded|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 167,
+      "heuristic_win_rate": 0.2609375,
+      "heuristic_win_rate_ci95": [
+        0.2296875,
+        0.2953125
+      ],
+      "heuristic_mean_vp": 7.9046875,
+      "best_bot_mean_vp": 9.4703125,
+      "mean_seconds": 73.250371875
+    },
+    "jsettlers-smart-native|trading=1": {
+      "scheduled": 640,
+      "failures": 0,
+      "truncations": 0,
+      "heuristic_wins": 192,
+      "heuristic_win_rate": 0.3,
+      "heuristic_win_rate_ci95": [
+        0.2609375,
+        0.3375
+      ],
+      "heuristic_mean_vp": 7.9484375,
+      "best_bot_mean_vp": 9.4015625,
+      "mean_seconds": 116.7227718750001
+    }
+  },
+  "pairs": {
+    "jsettlers-fast|trading=1": {
+      "paired_games": 640,
+      "heuristic_win_rate_vs_wrapper": 0.2578125,
+      "heuristic_win_rate_vs_port": 0.259375,
+      "difference_wrapper_minus_port": -0.0015625,
+      "difference_ci95_board_bootstrap": [
+        -0.0109375,
+        0.0078125
+      ],
+      "mcnemar_discordant": [
+        4,
+        5
+      ],
+      "mcnemar_exact_p": 1.0,
+      "verdict": "equivalent"
+    },
+    "jsettlers-smart|trading=1": {
+      "paired_games": 640,
+      "heuristic_win_rate_vs_wrapper": 0.2921875,
+      "heuristic_win_rate_vs_port": 0.3,
+      "difference_wrapper_minus_port": -0.0078125,
+      "difference_ci95_board_bootstrap": [
+        -0.025,
+        0.0078125
+      ],
+      "mcnemar_discordant": [
+        11,
+        16
+      ],
+      "mcnemar_exact_p": 0.44206833839416504,
+      "verdict": "equivalent"
+    }
+  },
+  "margin": 0.05,
+  "min_boards": 30,
+  "retried_failures_recovered": 0,
+  "variants": {
+    "jsettlers-fast-guarded|trading=1": {
+      "baseline": "jsettlers-fast-native|trading=1",
+      "paired_games": 640,
+      "heuristic_win_rate_vs_baseline": 0.259375,
+      "heuristic_win_rate_vs_variant": 0.265625,
+      "difference_baseline_minus_variant": -0.00625,
+      "difference_ci95_board_bootstrap": [
+        -0.034375,
+        0.0203125
+      ]
+    },
+    "jsettlers-smart-guarded|trading=1": {
+      "baseline": "jsettlers-smart-native|trading=1",
+      "paired_games": 640,
+      "heuristic_win_rate_vs_baseline": 0.3,
+      "heuristic_win_rate_vs_variant": 0.2609375,
+      "difference_baseline_minus_variant": 0.0390625,
+      "difference_ci95_board_bootstrap": [
+        -0.0015625,
+        0.08125
+      ]
+    }
+  },
+  "note": "Heuristic against three copies of one bot, CARLA referee; 0.25 is parity. Intervals resample boards (each board is played in all four seats). Port and wrapper games share seeds but diverge after their first different decision.",
+  "run": {
+    "boards": 160,
+    "seed": 7000552,
+    "max_turns": 300,
+    "jsettlers_native_mode": "java-adapter",
+    "jsettlers_counteroffers": "consider",
+    "extra_bots": [
+      "jsettlers-fast-guarded",
+      "jsettlers-smart-guarded"
+    ],
+    "margin": 0.05
+  },
+  "superseded_guard_predicted_target": {
+    "note": "first guard version: sender gain measured toward the target the robot predicts for it; replaced because the prediction rarely matched the heuristic's plans",
+    "conditions": {
+      "jsettlers-fast-guarded|trading=1": {
+        "scheduled": 640,
+        "failures": 0,
+        "truncations": 0,
+        "heuristic_wins": 174,
+        "heuristic_win_rate": 0.271875,
+        "heuristic_win_rate_ci95": [
+          0.2375,
+          0.309375
+        ],
+        "heuristic_mean_vp": 7.8109375,
+        "best_bot_mean_vp": 9.4359375,
+        "mean_seconds": 6.354212499999995
+      },
+      "jsettlers-smart-guarded|trading=1": {
+        "scheduled": 640,
+        "failures": 0,
+        "truncations": 0,
+        "heuristic_wins": 187,
+        "heuristic_win_rate": 0.2921875,
+        "heuristic_win_rate_ci95": [
+          0.2578125,
+          0.328125
+        ],
+        "heuristic_mean_vp": 8.0734375,
+        "best_bot_mean_vp": 9.36875,
+        "mean_seconds": 69.67512812500007
+      }
+    },
+    "variants": {
+      "jsettlers-fast-guarded|trading=1": {
+        "baseline": "jsettlers-fast-native|trading=1",
+        "paired_games": 640,
+        "heuristic_win_rate_vs_baseline": 0.259375,
+        "heuristic_win_rate_vs_variant": 0.271875,
+        "difference_baseline_minus_variant": -0.0125,
+        "difference_ci95_board_bootstrap": [
+          -0.0390625,
+          0.0125
+        ]
+      },
+      "jsettlers-smart-guarded|trading=1": {
+        "baseline": "jsettlers-smart-native|trading=1",
+        "paired_games": 640,
+        "heuristic_win_rate_vs_baseline": 0.3,
+        "heuristic_win_rate_vs_variant": 0.2921875,
+        "difference_baseline_minus_variant": 0.0078125,
+        "difference_ci95_board_bootstrap": [
+          -0.0328125,
+          0.046875
+        ]
+      }
+    }
+  }
+}

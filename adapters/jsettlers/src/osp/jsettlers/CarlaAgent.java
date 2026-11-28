@@ -345,8 +345,27 @@ public final class CarlaAgent {
   boolean smart;
   int setupBuildings = 0, setupRoads = 0, freeRoads = 0;
 
-  CarlaAgent(boolean smart) {
+  boolean considerCounters;
+
+  CarlaAgent(boolean smart, boolean considerCounters) {
     this.smart = smart;
+    this.considerCounters = considerCounters;
+  }
+
+  /** CARLA terms ([give, receive] or {give, receive}, from `from`'s side) offered to us. */
+  SOCTradeOffer offerTo(Object terms, int from) {
+    Map<String, Object> t =
+        terms instanceof List
+            ? Json.object("give", arr(terms).get(0), "receive", arr(terms).get(1))
+            : obj(terms);
+    SOCResourceSet give = new SOCResourceSet(), get = new SOCResourceSet();
+    for (int r = 0; r < 5; r++) {
+      give.add(n(arr(t.get("give")).get(r)), RES[r]);
+      get.add(n(arr(t.get("receive")).get(r)), RES[r]);
+    }
+    boolean[] targets = new boolean[4];
+    targets[seat] = true;
+    return new SOCTradeOffer(game.getName(), from, targets, give, get);
   }
 
   void before(Map<String, Object> message) throws Exception {
@@ -741,19 +760,7 @@ public final class CarlaAgent {
         SOCTradeOffer o = brain.offer();
         return o == null ? action("REJECT_TRADE") : offerAction(o);
       }
-      Map<String, Object> terms =
-          pending instanceof List
-              ? Json.object("give", arr(pending).get(0), "receive", arr(pending).get(1))
-              : obj(pending);
-      SOCResourceSet give = new SOCResourceSet(), get = new SOCResourceSet();
-      for (int r = 0; r < 5; r++) {
-        give.add(n(arr(terms.get("give")).get(r)), RES[r]);
-        get.add(n(arr(terms.get("receive")).get(r)), RES[r]);
-      }
-      boolean[] targets = new boolean[4];
-      targets[seat] = true;
-      SOCTradeOffer offer =
-          new SOCTradeOffer(game.getName(), n(s.get("current_player")), targets, give, get);
+      SOCTradeOffer offer = offerTo(pending, n(s.get("current_player")));
       int response = brain.consider(offer);
       if (response == SOCRobotNegotiator.ACCEPT_OFFER) return action("ACCEPT_TRADE");
       // handleMAKEOFFER only counteroffers on COUNTER_OFFER; REJECT_OFFER rejects outright.
@@ -762,9 +769,16 @@ public final class CarlaAgent {
       return counter == null ? action("REJECT_TRADE") : offerAction(counter);
     }
     if (phase == 8) {
+      // By default the first legal partner, unexamined. With considerCounters, a counteroffer
+      // is judged by considerOffer2, as handleMAKEOFFER does when one reaches a robot.
+      List<Object> counters = arr(s.get("trade_counteroffers"));
       for (Object value : legal) {
         Map<String, Object> a = obj(value);
-        if ("CONFIRM_TRADE".equals(a.get("type"))) return a;
+        if (!"CONFIRM_TRADE".equals(a.get("type"))) continue;
+        Object counter = counters.get(n(a.get("player")));
+        if (!considerCounters || counter == null) return a;
+        int response = brain.consider(offerTo(counter, n(a.get("player"))));
+        if (response == SOCRobotNegotiator.ACCEPT_OFFER) return a;
       }
       return action("CANCEL_TRADE");
     }
@@ -1036,7 +1050,10 @@ public final class CarlaAgent {
   }
 
   public static void main(String[] args) throws Exception {
-    CarlaAgent adapter = new CarlaAgent(args.length == 0 || !args[0].equals("fast"));
+    CarlaAgent adapter =
+        new CarlaAgent(
+            args.length == 0 || !args[0].equals("fast"),
+            args.length > 1 && args[1].equals("consider"));
     BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
     String line;
     while ((line = in.readLine()) != null) {
