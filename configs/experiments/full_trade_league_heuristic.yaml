@@ -1,0 +1,26 @@
+# Heuristic-heavy league. The first league run (40% self, 15% snapshots, 15% fixed policies, 30%
+# heuristic) stopped exploiting uncontested largest army but fell from 31.5% to 25.8% against
+# three heuristic bots and trailed bc_kl 10M at a shared table. Here most seats are heuristic
+# bots again, so beating them stays the main pressure, while the other policy seats keep largest
+# army contested. The fixed policies are bc_kl 10M (army) and league 10M (roads and expansion):
+#   carla train <this> --init-from runs/full_trade_bc_kl_005/.../checkpoints/step_000010006528.pt
+extends: full_trade_league.yaml
+name: full_trade_league_heuristic
+opponents:
+  pool:
+    - kind: heuristic
+      weight: 0.6
+    - kind: self
+      weight: 0.2
+    - kind: snapshot
+      weight: 0.1
+    - kind: checkpoint
+      weight: 0.05
+      name: bc_kl_10M
+      path: C:/Users/rafae/vscode/carla/runs/full_trade_bc_kl_005/full_trade_production_bc_kl-20261125-214543-762a7907/checkpoints/step_000010006528.pt
+    - kind: checkpoint
+      weight: 0.05
+      name: league_10M
+      path: C:/Users/rafae/vscode/carla/runs/full_trade_league/full_trade_league-20261126-111130-1ab58124/checkpoints/step_000010000000.pt
+runtime:
+  output_dir: C:/Users/rafae/vscode/carla/runs/full_trade_league_heuristic

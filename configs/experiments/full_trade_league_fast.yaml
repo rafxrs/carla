@@ -1,0 +1,29 @@
+# League fork with JSettlers FAST seats. Against three JSettlers SMART bots the heuristic league
+# 10M policy wins 8% (the heuristic bot 22%): SMART turns down its lopsided multi-card offers and
+# ignores counteroffers, so it completes 1 trade a game instead of about 4, and SMART buys dev
+# cards, so largest army falls from about 50% to 17%. Our heuristic bot accepts those trades and
+# never contests the army, so beating it does not carry over. FAST (the native port, about 1 to
+# 3 s a game) now takes 30% of seat draws next to the heuristic bot, the policy itself and
+# bc_kl 10M, and validation also plays three FAST bots:
+#   carla train <this> --init-from runs/full_trade_league_heuristic/.../checkpoints/step_000010000000.pt
+extends: full_trade_league.yaml
+name: full_trade_league_fast
+opponents:
+  pool:
+    - kind: heuristic
+      weight: 0.4
+    - kind: agent
+      weight: 0.3
+      name: jsettlers-fast-native
+    - kind: self
+      weight: 0.15
+    - kind: snapshot
+      weight: 0.1
+    - kind: checkpoint
+      weight: 0.05
+      name: bc_kl_10M
+      path: C:/Users/rafae/vscode/carla/runs/full_trade_bc_kl_005/full_trade_production_bc_kl-20261125-214543-762a7907/checkpoints/step_000010006528.pt
+eval:
+  opponents: [heuristic, jsettlers-fast-native]
+runtime:
+  output_dir: C:/Users/rafae/vscode/carla/runs/full_trade_league_fast
