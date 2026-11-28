@@ -199,7 +199,7 @@ class Opening:
             edge = adjacent_edge_to_node_2away(NODES[corner], 0)
             road = _EDGE_IDS.get(edge)
             if road is None or road not in roads_from(corner):
-                raise ValueError("original opening strategy chose no road on the board")
+                return None  # Off the board: the original sends an illegal road here.
             return road
         self.road_destination = best
         adjacent = next(n for n in CORNER_NEIGHBORS[corner] if best in CORNER_NEIGHBORS[n])

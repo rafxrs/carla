@@ -212,6 +212,10 @@ class NativeJSettlersAgent(Agent):
             edge = self.opening.initial_road(
                 s, seat, s.setup_corner, candidates, hashtable_order(candidates), targets
             )
+            if edge is None:
+                # No two-away site was open and the original's fallback coordinate is off the
+                # board; build the first legal road instead of an illegal one.
+                return by_type[T.BUILD_ROAD][0]
             return Action(T.BUILD_ROAD, edge=edge)
         self._refresh()
         if s.phase == Phase.MOVE_ROBBER:

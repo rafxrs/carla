@@ -367,6 +367,27 @@ def test_smart_planning_against_original():
         assert comparisons > 3
 
 
+def test_opening_road_off_the_board_falls_back_to_a_legal_road(monkeypatch):
+    from carla.agents.registry import make_agent
+
+    # With every two-away site taken, the original aims its road at node 0, which can be off
+    # the board; the port then has no road and the agent must still build a legal one.
+    monkeypatch.setattr(Opening, "initial_road", lambda self, *args, **kwargs: None)
+    game = Game(seed=5)
+    agents = [make_agent("jsettlers-fast-native"), *[HeuristicAgent() for _ in range(3)]]
+    for seat, agent in enumerate(agents):
+        agent.reset(game, seat, seat)
+    roads = 0
+    while roads < 2:  # Both setup roads; `game.step` rejects an illegal one.
+        seat = game.decision_player
+        action = agents[seat].act(game, seat, game.legal_actions())
+        roads += seat == 0 and action.type == ActionType.BUILD_ROAD
+        events = game.step(action)
+        for q, agent in enumerate(agents):
+            agent.observe(tuple(e.visible_to(q) for e in events), game.num_steps)
+    assert len(player_corners(game.state, 0)) == 2
+
+
 @pytest.mark.parametrize("strategy", ["fast", "smart"])
 @pytest.mark.parametrize("trading", [False, True])
 def test_native_agents_finish_without_java(strategy, trading):
