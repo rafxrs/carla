@@ -91,12 +91,13 @@ class PPOConfig:
 
 @dataclass(frozen=True)
 class OpponentSpec:
-    kind: Literal["self", "snapshot", "random", "heuristic", "checkpoint"]
+    kind: Literal["self", "snapshot", "random", "heuristic", "checkpoint", "agent"]
     weight: float = 1.0
     path: str | None = None
     """Checkpoint file for kind == "checkpoint"."""
     name: str | None = None
-    """Label of a "checkpoint" opponent in the episode journal (default: the file stem)."""
+    """Registry name for kind == "agent" (e.g. "jsettlers-smart-native"); for a "checkpoint"
+    league opponent, its label in the episode journal (default: the file stem)."""
 
 
 @dataclass(frozen=True)
